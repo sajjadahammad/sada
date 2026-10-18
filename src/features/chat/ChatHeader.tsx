@@ -7,6 +7,7 @@ export interface ChatHeaderProps {
   title?: string;
   subtitle?: string;
   onReplay?: () => void;
+  onNewChat?: () => void;
   className?: string;
 }
 
@@ -14,6 +15,7 @@ export function ChatHeader({
   title = 'Pending requests this week',
   subtitle = 'K2 Horizon · reads only your private notes',
   onReplay,
+  onNewChat,
   className = '',
 }: ChatHeaderProps) {
   const [scope, setScope] = useState<'Workspace' | 'This note'>('Workspace');
@@ -54,6 +56,18 @@ export function ChatHeader({
             );
           })}
         </div>
+
+        {/* New chat action */}
+        {onNewChat && (
+          <button
+            type="button"
+            onClick={onNewChat}
+            className="flex items-center gap-1.5 h-10.5 px-3.5 rounded-xl border border-line bg-surface text-ink text-caption font-semibold hover:bg-surface-2 transition-colors cursor-pointer shadow-xs"
+          >
+            <Icon name="plus" size={16} strokeWidth={2.2} />
+            <span>New chat</span>
+          </button>
+        )}
 
         {/* Replay run button */}
         <button

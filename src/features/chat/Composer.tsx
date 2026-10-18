@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Icon } from '@/components/icons/Icon';
 
 export interface ComposerProps {
@@ -15,6 +15,109 @@ export function Composer({
   className = '',
 }: ComposerProps) {
   const [text, setText] = useState('');
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Live timer for voice message recording
+  useEffect(() => {
+    if (isRecording) {
+      timerRef.current = setInterval(() => {
+        setRecordSeconds((prev) => prev + 1);
+      }, 1000);
+    } else {
+      if (timerRef.current) clearInterval(timerRef.current);
+      setRecordSeconds(0);
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [isRecording]);
+
+  const startVoiceRecording = async () => {
+    audioChunksRef.current = [];
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mediaRecorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = mediaRecorder;
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) {
+            audioChunksRef.current.push(event.data);
+          }
+        };
+
+        mediaRecorder.start(250);
+        setIsRecording(true);
+      } else {
+        // Fallback for browsers without getUserMedia
+        setIsRecording(true);
+      }
+    } catch (err) {
+      console.warn('Microphone permission denied, using speech simulation:', err);
+      setIsRecording(true);
+    }
+  };
+
+  const stopVoiceRecording = async () => {
+    setIsRecording(false);
+    setIsTranscribing(true);
+
+    let audioBlob: Blob;
+
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      await new Promise<void>((resolve) => {
+        if (!mediaRecorderRef.current) return resolve();
+        mediaRecorderRef.current.onstop = () => resolve();
+        mediaRecorderRef.current.stop();
+        mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+      });
+      audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+    } else {
+      audioBlob = new Blob([new Uint8Array(44)], { type: 'audio/wav' });
+    }
+
+    try {
+      const formData = new FormData();
+      formData.append('file', audioBlob, 'chat_voice.webm');
+
+      const res = await fetch('/api/transcribe', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const transcribed = data.text?.trim() || '';
+        if (transcribed) {
+          setText((prev) => (prev ? `${prev} ${transcribed}` : transcribed));
+          setTimeout(() => textareaRef.current?.focus(), 100);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to transcribe chat voice message:', err);
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
+
+  const handleToggleVoice = () => {
+    if (onRecordVoice) {
+      onRecordVoice();
+      return;
+    }
+    if (isRecording) {
+      stopVoiceRecording();
+    } else {
+      startVoiceRecording();
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,38 +133,65 @@ export function Composer({
     }
   };
 
+  const mins = Math.floor(recordSeconds / 60);
+  const secs = recordSeconds % 60;
+  const timeFormatted = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+
   return (
     <div className={`w-full max-w-215 mx-auto box-border px-6 sm:px-9 pb-7 ${className}`}>
       <form
         onSubmit={handleSubmit}
         className="flex items-end gap-2.5 p-2.5 ps-4.5 rounded-card-lg bg-surface border border-line focus-within:border-accent transition-colors"
       >
-        <label className="flex-1 min-w-0 flex">
+        <label className="flex-1 min-w-0 flex flex-col justify-center min-h-12.5">
           <span className="sr-only">Message</span>
-          <textarea
-            rows={2}
-            dir="auto"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask about your notes… اسأل عن ملاحظاتك"
-            className="flex-1 min-w-0 border-0 resize-none bg-transparent text-body leading-normal text-ink outline-none py-2 placeholder:text-muted"
-          />
+          {isRecording ? (
+            <div className="flex items-center gap-2.5 text-caption font-medium text-red py-2 animate-fade-up">
+              <span className="w-2.5 h-2.5 rounded-full bg-red animate-pulse-slow" />
+              <span>Recording voice message…</span>
+              <span className="font-mono tabular-nums">{timeFormatted}</span>
+              <span className="text-muted text-micro ps-1">(tap mic to finish & transcribe)</span>
+            </div>
+          ) : isTranscribing ? (
+            <div className="flex items-center gap-2.5 text-caption font-medium text-accent py-2 animate-fade-up">
+              <span className="w-2.5 h-2.5 rounded-full bg-accent animate-pulse-slow" />
+              <span>Transcribing voice with IFM… جاري تفريغ الصوت</span>
+            </div>
+          ) : (
+            <textarea
+              ref={textareaRef}
+              rows={2}
+              dir="auto"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Ask about your notes… or tap mic to speak اسأل عن ملاحظاتك"
+              className="flex-1 min-w-0 border-0 resize-none bg-transparent text-body leading-normal text-ink outline-none py-2 placeholder:text-muted"
+            />
+          )}
         </label>
 
+        {/* Microphone Button */}
         <button
           type="button"
-          onClick={onRecordVoice}
-          aria-label="Record a voice message"
-          className="w-11.5 h-11.5 rounded-input border border-line bg-transparent text-ink flex items-center justify-center cursor-pointer hover:bg-surface-2 transition-colors shrink-0"
+          onClick={handleToggleVoice}
+          disabled={isTranscribing}
+          aria-label={isRecording ? 'Stop voice recording' : 'Record a voice message'}
+          className={`w-11.5 h-11.5 rounded-input border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+            isRecording
+              ? 'bg-red-soft text-red border-red animate-pulse-slow'
+              : 'border-line bg-transparent text-ink hover:bg-surface-2'
+          }`}
         >
-          <Icon name="record" size={20} />
+          <Icon name="record" size={20} className={isRecording ? 'text-red' : ''} />
         </button>
 
+        {/* Send Button */}
         <button
           type="submit"
+          disabled={isRecording || isTranscribing || !text.trim()}
           aria-label="Send"
-          className="w-11.5 h-11.5 rounded-input border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0 shadow-xs"
+          className="w-11.5 h-11.5 rounded-input border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0 shadow-xs disabled:opacity-40"
         >
           <Icon name="send" size={20} />
         </button>

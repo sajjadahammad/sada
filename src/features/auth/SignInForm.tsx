@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { KhatamStar } from '@/components/brand/KhatamStar';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
+import { createClient } from '@/lib/supabase/client';
+
 export interface SignInFormProps {
   lang?: SupportedLanguage;
   onSuccess?: () => void;
@@ -19,24 +21,62 @@ export function SignInForm({
 }: SignInFormProps) {
   const router = useRouter();
   const s = getI18n(lang);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('sada-demo-pass');
+  const [email, setEmail] = useState('demo@sada.studio');
+  const [password, setPassword] = useState('Password123!');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setLoading(true);
+    setErrorMsg(null);
 
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (error) {
+        if (error.message.includes('Email not confirmed')) {
+          // Attempt auto-confirm helper
+          const confirmRes = await fetch('/api/auth/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email.trim() }),
+          });
+          if (confirmRes.ok) {
+            // retry login
+            const retry = await supabase.auth.signInWithPassword({
+              email: email.trim(),
+              password,
+            });
+            if (!retry.error) {
+              if (onSuccess) onSuccess();
+              else router.push('/notes');
+              return;
+            }
+          }
+        }
+        setErrorMsg(error.message);
+        setLoading(false);
+        return;
+      }
+
       if (onSuccess) {
         onSuccess();
       } else {
         router.push('/notes');
       }
-    }, 1400);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Sign in failed';
+      setErrorMsg(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -113,6 +153,12 @@ export function SignInForm({
             </button>
           </div>
         </label>
+
+        {errorMsg && (
+          <div className="p-3 px-4 rounded-xl bg-red-soft text-red text-caption font-medium animate-fade-up">
+            {errorMsg}
+          </div>
+        )}
 
         {/* Submit Button */}
         <button

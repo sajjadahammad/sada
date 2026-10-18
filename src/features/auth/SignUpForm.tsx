@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { KhatamStar } from '@/components/brand/KhatamStar';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
+import { createClient } from '@/lib/supabase/client';
+
 export interface SignUpFormProps {
   lang?: SupportedLanguage;
   onSuccess?: () => void;
@@ -24,20 +26,57 @@ export function SignUpForm({
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setLoading(true);
+    setErrorMsg(null);
 
-    setTimeout(() => {
-      setLoading(false);
-      if (onSuccess) {
-        onSuccess();
-      } else {
-        router.push('/verify-email');
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: name.trim(),
+          },
+        },
+      });
+
+      if (error) {
+        setErrorMsg(error.message);
+        setLoading(false);
+        return;
       }
-    }, 1400);
+
+      // Auto-confirm in development workspace so user can use app immediately
+      await fetch('/api/auth/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+
+      // Sign in automatically
+      const signInRes = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (!signInRes.error) {
+        if (onSuccess) onSuccess();
+        else router.push('/notes');
+      } else {
+        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}`);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Sign up failed';
+      setErrorMsg(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -124,6 +163,12 @@ export function SignUpForm({
           </div>
           <span className="text-micro text-muted">{s.pwHint}</span>
         </label>
+
+        {errorMsg && (
+          <div className="p-3 px-4 rounded-xl bg-red-soft text-red text-caption font-medium animate-fade-up">
+            {errorMsg}
+          </div>
+        )}
 
         {/* Submit Button */}
         <button

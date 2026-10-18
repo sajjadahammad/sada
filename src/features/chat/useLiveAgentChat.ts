@@ -316,6 +316,17 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
     demoDecision,
     demoSteps,
     demoProposed: mockProposedTasks,
+    startNewChat: () => {
+      clearDemoTimers();
+      setIsDemoMode(false);
+      setMessages([]);
+      setStreamingText('');
+      setCurrentSteps([]);
+      setCurrentCitations([]);
+      setCurrentApproval(null);
+      setIsThinking(false);
+      setIsTyping(false);
+    },
     runDemo,
     messages,
     isThinking,

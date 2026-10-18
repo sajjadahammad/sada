@@ -97,6 +97,30 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
                 })
               );
             }
+
+            // Fetch real tasks associated with this note
+            const tasksRes = await fetch('/api/tasks');
+            if (tasksRes.ok) {
+              const tasksData = await tasksRes.json();
+              if (Array.isArray(tasksData.tasks)) {
+                const noteTasks = tasksData.tasks.filter(
+                  (t: { source_note_id?: string }) => t.source_note_id === noteId
+                );
+                if (noteTasks.length > 0) {
+                  setRequestedWork(
+                    noteTasks.map(
+                      (t: { id: string; title: string; due_date?: string; source_excerpt?: string }) => ({
+                        id: t.id,
+                        title: t.title,
+                        at: t.source_excerpt || 'Voice note extraction',
+                        due: t.due_date ? `«${t.due_date}»` : 'Not specified',
+                        hasDue: !!t.due_date,
+                      })
+                    )
+                  );
+                }
+              }
+            }
           }
         }
       } catch (err) {

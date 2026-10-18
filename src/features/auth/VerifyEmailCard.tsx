@@ -4,6 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { Icon } from '@/components/icons/Icon';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
+import { createClient } from '@/lib/supabase/client';
+import { useRouter } from 'next/navigation';
+
 export interface VerifyEmailCardProps {
   email?: string;
   lang?: SupportedLanguage;
@@ -17,9 +20,11 @@ export function VerifyEmailCard({
   onUseDifferentEmail,
   className = '',
 }: VerifyEmailCardProps) {
+  const router = useRouter();
   const s = getI18n(lang);
   const [wait, setWait] = useState(30);
   const [resent, setResent] = useState(false);
+  const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
     let timer: NodeJS.Timeout | null = null;
@@ -33,10 +38,37 @@ export function VerifyEmailCard({
     };
   }, [wait]);
 
-  const handleResend = () => {
+  const handleResend = async () => {
     if (wait === 0) {
       setWait(30);
       setResent(true);
+      try {
+        const supabase = createClient();
+        await supabase.auth.resend({
+          type: 'signup',
+          email: email.trim(),
+        });
+      } catch (err) {
+        console.error('Failed to resend confirmation email:', err);
+      }
+    }
+  };
+
+  const handleVerifyNow = async () => {
+    setVerifying(true);
+    try {
+      const res = await fetch('/api/auth/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      if (res.ok) {
+        router.push('/sign-in');
+      }
+    } catch (err) {
+      console.error('Confirm error:', err);
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -72,6 +104,16 @@ export function VerifyEmailCard({
           {email}
         </b>
       </p>
+
+      {/* Direct Verification Action */}
+      <button
+        type="button"
+        disabled={verifying}
+        onClick={handleVerifyNow}
+        className="w-full h-12.5 rounded-input border-0 bg-accent text-accent-ink text-body font-semibold cursor-pointer hover:opacity-90 transition-opacity flex items-center justify-center shadow-xs"
+      >
+        {verifying ? 'Confirming…' : 'Confirm & Sign In'}
+      </button>
 
       {/* Resend Action with Live Tabular Timer */}
       <button

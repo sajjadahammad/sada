@@ -15,15 +15,20 @@ import { mockWaitingTasks } from '@/mocks/tasks';
 import { NoteItem } from '@/types/note';
 import { WaitingTask } from '@/types/task';
 
+import { useUser } from '@/lib/supabase/useUser';
+
 export default function NotesPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { user, signOut } = useUser();
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [notes, setNotes] = useState<NoteItem[]>(mockNotes);
-  const [tasks, setTasks] = useState<WaitingTask[]>(mockWaitingTasks);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [tasks, setTasks] = useState<WaitingTask[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch live workspace notes and tasks
+  // Fetch live workspace notes and tasks from Supabase/Store
   useEffect(() => {
     async function loadWorkspace() {
       try {
@@ -34,7 +39,7 @@ export default function NotesPage() {
 
         if (notesRes.ok) {
           const notesData = await notesRes.json();
-          if (Array.isArray(notesData.notes) && notesData.notes.length > 0) {
+          if (Array.isArray(notesData.notes)) {
             const mappedNotes: NoteItem[] = notesData.notes.map((n: {
               id: string;
               title: string;
@@ -54,7 +59,7 @@ export default function NotesPage() {
                 id: n.id,
                 glyph,
                 title: n.title,
-                folder: n.folder || 'Clients · Al Noor',
+                folder: n.folder || 'General',
                 lang,
                 duration: durationStr,
                 durationSeconds: n.duration_seconds,
@@ -65,18 +70,14 @@ export default function NotesPage() {
               };
             });
 
-            // Combine with mockNotes avoiding duplicate IDs
-            setNotes((prev) => {
-              const existingIds = new Set(mappedNotes.map((m) => m.id));
-              const combined = [...mappedNotes, ...prev.filter((p) => !existingIds.has(p.id))];
-              return combined;
-            });
+            // If backend has notes, use real notes. Otherwise fallback to mockNotes.
+            setNotes(mappedNotes.length > 0 ? mappedNotes : mockNotes);
           }
         }
 
         if (tasksRes.ok) {
           const tasksData = await tasksRes.json();
-          if (Array.isArray(tasksData.tasks) && tasksData.tasks.length > 0) {
+          if (Array.isArray(tasksData.tasks)) {
             const liveTasks: WaitingTask[] = tasksData.tasks
               .filter((t: { status?: string }) => t.status !== 'completed')
               .map((t: { id: string; title: string; source_excerpt?: string }) => ({
@@ -85,14 +86,14 @@ export default function NotesPage() {
                 source: t.source_excerpt || 'Voice note extraction',
               }));
 
-            setTasks((prev) => {
-              const titles = new Set(liveTasks.map((l) => l.title));
-              return [...liveTasks, ...prev.filter((p) => !titles.has(p.title))];
-            });
+            // Use real tasks from store/Supabase.
+            setTasks(liveTasks.length > 0 ? liveTasks : mockWaitingTasks);
           }
         }
       } catch (err) {
         console.error('Failed to load workspace data:', err);
+      } finally {
+        setIsLoading(false);
       }
     }
 
@@ -222,13 +223,52 @@ export default function NotesPage() {
 
           <ThemeToggle />
 
-          <button
-            type="button"
-            aria-label="Account"
-            className="w-12 h-12 rounded-t-full rounded-b-xl border-0 bg-gold text-surface font-display text-lg font-semibold flex items-center justify-center cursor-pointer select-none"
-          >
-            S
-          </button>
+          {/* Account Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowUserMenu(!showUserMenu)}
+              aria-label="Account"
+              className="w-12 h-12 rounded-t-full rounded-b-xl border-0 bg-gold text-surface font-display text-lg font-semibold flex items-center justify-center cursor-pointer select-none shadow-xs"
+            >
+              {user?.email ? user.email[0].toUpperCase() : 'S'}
+            </button>
+
+            {showUserMenu && (
+              <div className="absolute right-0 top-14 w-65 p-4 rounded-card bg-surface border border-line shadow-md flex flex-col gap-3 z-50 animate-fade-up">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-caption font-semibold text-ink truncate">
+                    {user?.user_metadata?.full_name || (user?.email ? user.email.split('@')[0] : 'Guest User')}
+                  </span>
+                  <span className="text-micro text-muted truncate">
+                    {user?.email || 'Not signed in'}
+                  </span>
+                </div>
+                <div className="h-px bg-line" />
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      signOut();
+                    }}
+                    className="flex items-center gap-2 text-caption text-red hover:underline cursor-pointer bg-transparent border-0 p-0 font-medium"
+                  >
+                    <Icon name="delete" size={16} />
+                    <span>Sign out</span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/sign-in"
+                    onClick={() => setShowUserMenu(false)}
+                    className="flex items-center gap-2 text-caption text-accent-text hover:underline no-underline font-medium"
+                  >
+                    <span>Sign in with Supabase</span>
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Hero Section */}

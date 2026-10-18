@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Icon } from '@/components/icons/Icon';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
+import { createClient } from '@/lib/supabase/client';
+
 export interface ResetPasswordFormProps {
   lang?: SupportedLanguage;
   onSubmitEmail?: (email: string) => void;
@@ -19,12 +21,30 @@ export function ResetPasswordForm({
   const s = getI18n(lang);
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setSubmitted(true);
-    if (onSubmitEmail) onSubmitEmail(email);
+    if (!email.trim() || loading) return;
+    setLoading(true);
+    setErrorMsg(null);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      if (error) {
+        setErrorMsg(error.message);
+      } else {
+        setSubmitted(true);
+        if (onSubmitEmail) onSubmitEmail(email.trim());
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Reset failed';
+      setErrorMsg(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -55,28 +75,41 @@ export function ResetPasswordForm({
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <label className="flex flex-col gap-2">
-          <span className="text-caption font-medium">{s.email}</span>
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@studio.com"
-            dir="ltr"
-            className="h-12.5 px-4 rounded-input border border-line bg-surface text-ink text-body focus:border-accent outline-none transition-colors"
-          />
-        </label>
+      {submitted ? (
+        <div className="p-4 rounded-xl bg-accent-soft text-accent-text text-body font-medium animate-fade-up">
+          {s.sent} — Check your email inbox for the reset link.
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-2">
+            <span className="text-caption font-medium">{s.email}</span>
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@studio.com"
+              dir="ltr"
+              className="h-12.5 px-4 rounded-input border border-line bg-surface text-ink text-body focus:border-accent outline-none transition-colors"
+            />
+          </label>
 
-        <button
-          type="submit"
-          className="h-13.5 rounded-input border-0 bg-accent text-accent-ink text-body font-semibold cursor-pointer hover:opacity-90 transition-opacity flex items-center justify-center shadow-xs"
-        >
-          {s.resetBtn}
-        </button>
-      </form>
+          {errorMsg && (
+            <div className="p-3 px-4 rounded-xl bg-red-soft text-red text-caption font-medium animate-fade-up">
+              {errorMsg}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="h-13.5 rounded-input border-0 bg-accent text-accent-ink text-body font-semibold cursor-pointer hover:opacity-90 transition-opacity flex items-center justify-center shadow-xs disabled:opacity-60"
+          >
+            {loading ? s.working : s.resetBtn}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

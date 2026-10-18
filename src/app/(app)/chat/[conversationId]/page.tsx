@@ -1,7 +1,7 @@
 'use client';
 
-import React, { Suspense } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import React, { Suspense, useState } from 'react';
+import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { IconRail } from '@/components/layout/IconRail';
 import { ConversationList } from '@/features/chat/ConversationList';
 import { ChatHeader } from '@/features/chat/ChatHeader';
@@ -10,13 +10,17 @@ import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
 import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
 import { mockConversations } from '@/mocks/conversations';
+import { ConversationItem } from '@/types/chat';
 
 function ConversationDetailContent() {
   const params = useParams();
   const searchParams = useSearchParams();
+  const router = useRouter();
   const conversationId = (params?.conversationId as string) || 'c1';
   const initialQuery = searchParams.get('q') || '';
   const selectedNoteId = searchParams.get('noteId') || '';
+
+  const [conversations, setConversations] = useState<ConversationItem[]>(mockConversations);
 
   const {
     isDemoMode,
@@ -25,6 +29,7 @@ function ConversationDetailContent() {
     demoSteps,
     demoProposed,
     runDemo,
+    startNewChat,
     messages,
     isThinking,
     isTyping,
@@ -38,7 +43,16 @@ function ConversationDetailContent() {
   } = useLiveAgentChat({ selectedNoteId, initialQuery });
 
   const currentConvo =
-    mockConversations.find((c) => c.id === conversationId) || mockConversations[0];
+    conversations.find((c) => c.id === conversationId) || conversations[0];
+
+  const handleNewChat = () => {
+    router.push('/chat');
+    startNewChat();
+  };
+
+  const handleSelectConversation = (id: string) => {
+    router.push(`/chat/${id}`);
+  };
 
   return (
     <div
@@ -48,16 +62,22 @@ function ConversationDetailContent() {
       <IconRail currentRoute="chat" className="hidden md:flex" />
 
       <ConversationList
-        conversations={mockConversations}
+        conversations={conversations}
         activeId={conversationId}
+        onSelect={handleSelectConversation}
+        onNewChat={handleNewChat}
         className="hidden lg:flex"
       />
 
       <main className="flex-1 basis-140 min-w-0 flex flex-col min-h-screen">
-        <ChatHeader title={currentConvo.title} onReplay={runDemo} />
+        <ChatHeader
+          title={currentConvo?.title || 'Conversation'}
+          onReplay={runDemo}
+          onNewChat={handleNewChat}
+        />
 
         <div className="flex-1 w-full max-w-215 mx-auto box-border p-7 px-6 sm:px-9 flex flex-col gap-5.5 overflow-y-auto">
-          {isDemoMode && messages.length === 0 && (
+          {isDemoMode && conversationId === 'c1' && messages.length === 0 && (
             <>
               <UserMessage />
               <AssistantMessage
@@ -73,6 +93,20 @@ function ConversationDetailContent() {
                 onReplay={runDemo}
               />
             </>
+          )}
+
+          {!isDemoMode && messages.length === 0 && !isThinking && (
+            <div className="text-center py-12 flex flex-col items-center gap-3 animate-fade-up">
+              <div className="w-12 h-14 rounded-t-full rounded-b-xl bg-surface-2 text-accent-text font-display text-lg font-semibold flex items-center justify-center select-none shadow-xs">
+                ص
+              </div>
+              <h2 className="m-0 font-display font-semibold text-headline">
+                {currentConvo?.title || 'New conversation'}
+              </h2>
+              <p className="m-0 text-caption text-muted max-w-100">
+                Type your question or click the mic icon to speak. Sada searches your private voice notes, retrieves transcripts, and organizes tasks.
+              </p>
+            </div>
           )}
 
           {messages.map((m) =>
@@ -94,23 +128,22 @@ function ConversationDetailContent() {
             )
           )}
 
-          {(!isDemoMode || messages.length > 0) &&
-            (isThinking || isTyping || streamingText || currentSteps.length > 0) && (
-              <AssistantMessage
-                content={streamingText}
-                isThinking={isThinking}
-                isTyping={isTyping}
-                isAnswered={!!streamingText}
-                steps={currentSteps}
-                citations={currentCitations}
-                showApproval={!!currentApproval}
-                proposed={currentApproval?.proposed}
-                decision={currentApproval?.decision || 'pending'}
-                onApprove={() => handleApprove(currentApproval?.id)}
-                onReject={() => handleReject(currentApproval?.id)}
-                onReplay={runDemo}
-              />
-            )}
+          {(isThinking || isTyping || streamingText || currentSteps.length > 0) && (
+            <AssistantMessage
+              content={streamingText}
+              isThinking={isThinking}
+              isTyping={isTyping}
+              isAnswered={!!streamingText}
+              steps={currentSteps}
+              citations={currentCitations}
+              showApproval={!!currentApproval}
+              proposed={currentApproval?.proposed}
+              decision={currentApproval?.decision || 'pending'}
+              onApprove={() => handleApprove(currentApproval?.id)}
+              onReject={() => handleReject(currentApproval?.id)}
+              onReplay={runDemo}
+            />
+          )}
         </div>
 
         <Composer onSendMessage={sendMessage} />
