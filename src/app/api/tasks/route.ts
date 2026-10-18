@@ -1,39 +1,109 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
 import { store } from '@/lib/store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
+  try {
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    const userId = user?.id;
+
+    const supabase = createAdminClient();
+    let query = supabase.from('tasks').select('*').order('created_at', { ascending: false });
+
+    if (userId) {
+      query = query.eq('user_id', userId);
+    }
+
+    const { data: dbTasks, error } = await query;
+
+    if (!error && Array.isArray(dbTasks)) {
+      return NextResponse.json({ tasks: dbTasks });
+    }
+  } catch (err) {
+    console.warn('Supabase tasks fetch warning:', err);
+  }
+
   return NextResponse.json({ tasks: store.getTasks() });
 }
 
 export async function POST(req: NextRequest) {
   try {
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    const userId = user?.id || null;
+
     const data = await req.json();
+    const supabase = createAdminClient();
+
     if (Array.isArray(data.tasks)) {
-      const created = data.tasks.map((item: { title: string; due_date?: string; source_note_id?: string; source_excerpt?: string }) =>
-        store.addTask({
+      const itemsToInsert = data.tasks.map(
+        (item: { title: string; due_date?: string; source_note_id?: string; source_excerpt?: string }) => ({
+          id: `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          user_id: userId,
           title: item.title,
           status: 'pending',
-          due_date: item.due_date,
-          source_note_id: item.source_note_id,
-          source_excerpt: item.source_excerpt,
+          due_date: item.due_date || null,
+          source_note_id: item.source_note_id || null,
+          source_excerpt: item.source_excerpt || null,
+          created_at: new Date().toISOString(),
         })
       );
+
+      // Save to Supabase
+      try {
+        const { data: inserted, error } = await supabase
+          .from('tasks')
+          .insert(itemsToInsert)
+          .select();
+
+        if (!error && inserted) {
+          itemsToInsert.forEach((t) => store.addTask(t));
+          return NextResponse.json({ tasks: inserted });
+        }
+      } catch (dbErr) {
+        console.warn('Supabase batch task insert error:', dbErr);
+      }
+
+      const created = itemsToInsert.map((t) => store.addTask(t));
       return NextResponse.json({ tasks: created });
     }
 
     if (!data.title) {
       return NextResponse.json({ error: 'Title is required' }, { status: 400 });
     }
-    const task = store.addTask({
+
+    const newTask = {
+      id: `task_${Date.now().toString(36)}`,
+      user_id: userId,
       title: data.title,
       status: data.status || 'pending',
-      due_date: data.due_date,
-      source_note_id: data.source_note_id,
-      source_excerpt: data.source_excerpt,
-    });
+      due_date: data.due_date || null,
+      source_note_id: data.source_note_id || null,
+      source_excerpt: data.source_excerpt || null,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      const { data: inserted, error } = await supabase
+        .from('tasks')
+        .insert(newTask)
+        .select()
+        .single();
+
+      if (!error && inserted) {
+        store.addTask(inserted);
+        return NextResponse.json({ task: inserted });
+      }
+    } catch (dbErr) {
+      console.warn('Supabase task insert error:', dbErr);
+    }
+
+    const task = store.addTask(newTask);
     return NextResponse.json({ task });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -47,11 +117,16 @@ export async function PATCH(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
     }
-    const updated = store.updateTask(id, updates);
-    if (!updated) {
-      return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+
+    try {
+      const supabase = createAdminClient();
+      await supabase.from('tasks').update(updates).eq('id', id);
+    } catch (dbErr) {
+      console.warn('Supabase task update error:', dbErr);
     }
-    return NextResponse.json({ task: updated });
+
+    const updated = store.updateTask(id, updates);
+    return NextResponse.json({ task: updated || { id, ...updates } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });

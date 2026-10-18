@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { streamText, generateText } from 'ai';
 import { ifm, K2_CHAT_MODEL } from '@/lib/ifm';
 import { createWorkspaceTools } from '@/lib/tools';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
 import { store } from '@/lib/store';
 import { PendingApproval, ToolExecutionRecord } from '@/lib/types';
 
@@ -78,13 +80,31 @@ export async function POST(req: NextRequest) {
     const createdApprovals: PendingApproval[] = [];
     const recordedToolCalls: ToolExecutionRecord[] = [];
 
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    const userId = user?.id || null;
+
     const tools = createWorkspaceTools((approval) => {
       createdApprovals.push(approval);
-    });
+    }, userId);
 
     let contextPrompt = '';
     if (selectedNoteId) {
-      const selectedNote = store.getNote(selectedNoteId);
+      let selectedNote: { id: string; title: string; detected_language?: string; text?: string } | null = null;
+      try {
+        const supabase = createAdminClient();
+        let q = supabase.from('notes').select('*').eq('id', selectedNoteId);
+        if (userId) q = q.eq('user_id', userId);
+        const { data } = await q.single();
+        if (data) selectedNote = data;
+      } catch {
+        // fallback
+      }
+
+      if (!selectedNote) {
+        selectedNote = store.getNote(selectedNoteId) || null;
+      }
+
       if (selectedNote) {
         contextPrompt = `\n\n[CURRENTLY OPEN NOTE IN UI]:
 ID: ${selectedNote.id}

@@ -1,27 +1,46 @@
+'use client';
+
 import React from 'react';
 import Link from 'next/link';
 import { LogoMark } from '@/components/brand/LogoMark';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { Icon } from '@/components/icons/Icon';
-import { mockFolders } from '@/mocks/notes';
+import { FolderItem } from '@/types/note';
 import { FolderList } from '@/features/notes/FolderList';
 import { TagList } from '@/features/notes/TagList';
 import { UsageMeter } from '@/features/notes/UsageMeter';
 
 export interface AppSidebarProps {
   currentRoute?: 'notes' | 'chat' | 'tasks' | 'settings';
+  folders?: FolderItem[];
+  tags?: string[];
+  tasksCount?: number;
+  totalDurationSeconds?: number;
   className?: string;
 }
 
-export function AppSidebar({ currentRoute = 'notes', className = '' }: AppSidebarProps) {
+export function AppSidebar({
+  currentRoute = 'notes',
+  folders = [],
+  tags = [],
+  tasksCount = 0,
+  totalDurationSeconds = 0,
+  className = '',
+}: AppSidebarProps) {
   const navItems = [
     { label: 'Notes', href: '/notes', icon: 'notes' as const, key: 'notes' },
     { label: 'Chat', href: '/chat', icon: 'chat' as const, key: 'chat' },
-    { label: 'Tasks', href: '/notes#tasks', icon: 'tasks' as const, key: 'tasks', badge: '3' },
+    {
+      label: 'Tasks',
+      href: '/notes#tasks',
+      icon: 'tasks' as const,
+      key: 'tasks',
+      badge: tasksCount > 0 ? tasksCount.toString() : undefined,
+    },
     { label: 'Settings', href: '/notes#settings', icon: 'settings' as const, key: 'settings' },
   ];
 
-  const tags = ['website', 'branding', 'invoice', 'urgent'];
+  const usedMinutes = Math.ceil(totalDurationSeconds / 60);
 
   return (
     <aside
@@ -59,15 +78,15 @@ export function AppSidebar({ currentRoute = 'notes', className = '' }: AppSideba
         })}
       </nav>
 
-      {/* Folders List */}
-      <FolderList folders={mockFolders} />
+      {/* Dynamic Real Folders List */}
+      {folders.length > 0 && <FolderList folders={folders} />}
 
-      {/* Tags List */}
-      <TagList tags={tags} />
+      {/* Dynamic Real Tags List */}
+      {tags.length > 0 && <TagList tags={tags} />}
 
-      {/* Daily Quota Usage Meter */}
+      {/* Real Daily Quota Usage Meter */}
       <div className="mt-auto">
-        <UsageMeter usedMin={12} totalMin={30} />
+        <UsageMeter usedMin={Math.max(1, usedMinutes)} totalMin={30} />
       </div>
     </aside>
   );

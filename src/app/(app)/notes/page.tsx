@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppSidebar } from '@/components/layout/AppSidebar';
@@ -10,11 +10,8 @@ import { HeroCard } from '@/features/notes/HeroCard';
 import { NoteList } from '@/features/notes/NoteList';
 import { WaitingOnYouCard } from '@/features/notes/WaitingOnYouCard';
 import { AskSuggestionsCard } from '@/features/notes/AskSuggestionsCard';
-import { mockNotes } from '@/mocks/notes';
-import { mockWaitingTasks } from '@/mocks/tasks';
-import { NoteItem } from '@/types/note';
+import { NoteItem, FolderItem } from '@/types/note';
 import { WaitingTask } from '@/types/task';
-
 import { useUser } from '@/lib/supabase/useUser';
 
 export default function NotesPage() {
@@ -28,7 +25,7 @@ export default function NotesPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch live workspace notes and tasks from Supabase/Store
+  // Fetch live workspace notes and tasks from Supabase API
   useEffect(() => {
     async function loadWorkspace() {
       try {
@@ -48,30 +45,41 @@ export default function NotesPage() {
               duration_seconds?: number;
               text?: string;
               created_at?: string;
+              tags?: string[];
             }) => {
-              const lang = n.detected_language === 'ar' ? 'Arabic' : 'English';
-              const glyph = n.detected_language === 'ar' ? 'ع' : 'EN';
-              const mins = Math.floor((n.duration_seconds || 60) / 60);
-              const secs = (n.duration_seconds || 60) % 60;
+              const isAr =
+                n.detected_language === 'ar' ||
+                n.detected_language === '[BH]' ||
+                n.detected_language === '[msa]';
+              const lang = isAr ? 'Arabic' : 'English';
+              const glyph = isAr ? 'ع' : 'EN';
+              const mins = Math.floor((n.duration_seconds || 0) / 60);
+              const secs = (n.duration_seconds || 0) % 60;
               const durationStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+
+              let when = 'Recent';
+              if (n.created_at) {
+                const d = new Date(n.created_at);
+                when = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              }
 
               return {
                 id: n.id,
                 glyph,
                 title: n.title,
-                folder: n.folder || 'General',
+                folder: n.folder || 'Recent Recordings',
                 lang,
                 duration: durationStr,
-                durationSeconds: n.duration_seconds,
-                when: 'Recent',
+                durationSeconds: n.duration_seconds || 0,
+                when,
                 status: 'Transcribed',
                 s: 'done' as const,
                 text: n.text,
               };
             });
 
-            // If backend has notes, use real notes. Otherwise fallback to mockNotes.
-            setNotes(mappedNotes.length > 0 ? mappedNotes : mockNotes);
+            // Use strictly real user notes — zero dummy data
+            setNotes(mappedNotes);
           }
         }
 
@@ -86,8 +94,8 @@ export default function NotesPage() {
                 source: t.source_excerpt || 'Voice note extraction',
               }));
 
-            // Use real tasks from store/Supabase.
-            setTasks(liveTasks.length > 0 ? liveTasks : mockWaitingTasks);
+            // Use strictly real tasks — zero dummy data
+            setTasks(liveTasks);
           }
         }
       } catch (err) {
@@ -99,6 +107,34 @@ export default function NotesPage() {
 
     loadWorkspace();
   }, []);
+
+  // Compute dynamic folders from real user notes
+  const dynamicFolders = useMemo<FolderItem[]>(() => {
+    const counts: Record<string, number> = {};
+    notes.forEach((n) => {
+      const f = n.folder || 'Recent Recordings';
+      counts[f] = (counts[f] || 0) + 1;
+    });
+    return Object.entries(counts).map(([name, count]) => ({
+      name,
+      count,
+    }));
+  }, [notes]);
+
+  // Compute dynamic tags from real user notes
+  const dynamicTags = useMemo<string[]>(() => {
+    const tagSet = new Set<string>();
+    notes.forEach((n) => {
+      // Add language tag
+      if (n.lang) tagSet.add(n.lang.toLowerCase());
+    });
+    return Array.from(tagSet);
+  }, [notes]);
+
+  // Total recorded duration
+  const totalDuration = useMemo(() => {
+    return notes.reduce((acc, n) => acc + (n.durationSeconds || 0), 0);
+  }, [notes]);
 
   // Handle Audio File Upload
   const handleUploadClick = () => {
@@ -124,174 +160,173 @@ export default function NotesPage() {
         throw new Error('Transcription failed');
       }
 
-      const transcribeData = await transcribeRes.json();
+      const data = await transcribeRes.json();
+      const detectedLang = data.detected_language || 'ar';
+      const isAr = detectedLang === 'ar' || detectedLang === '[BH]' || detectedLang === '[msa]';
 
-      // Create new note in workspace store
+      // Save real note to Supabase API
       const noteRes = await fetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: file.name.replace(/\.[^/.]+$/, '') || 'Uploaded voice note',
-          detected_language: transcribeData.detected_language || 'ar',
-          duration_seconds: Math.round(transcribeData.duration_seconds || 30),
-          text: transcribeData.text || '',
-          segments: transcribeData.segments || [],
+          id: data.id,
+          title: file.name.replace(/\.[^/.]+$/, ''),
+          detected_language: detectedLang,
+          duration_seconds: data.duration_seconds || 30,
+          folder: isAr ? 'تسجيلات حديثة' : 'Recent Recordings',
+          tags: ['uploaded', detectedLang],
+          text: data.text || '',
+          segments: data.segments || [
+            { id: 's1', start: 0, end: data.duration_seconds || 30, text: data.text || '' },
+          ],
+          summary: data.summary || data.text,
         }),
       });
 
-      if (noteRes.ok) {
-        const noteData = await noteRes.json();
-        router.push(`/notes/${noteData.note.id}`);
-      }
-    } catch (err) {
-      console.error('Upload error:', err);
-      alert('Could not transcribe audio. Please check network and file format.');
-    } finally {
-      setIsUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
+      const noteData = await noteRes.json();
+      const newId = noteData?.note?.id || data.id;
 
-  // Handle task toggling
-  const handleToggleTask = async (task: WaitingTask, isCompleted: boolean) => {
-    if (task.id) {
-      try {
+      if (Array.isArray(data.tasks) && data.tasks.length > 0 && newId) {
         await fetch('/api/tasks', {
-          method: 'PATCH',
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            id: task.id,
-            status: isCompleted ? 'completed' : 'pending',
+            tasks: data.tasks.map((t: { title: string; due_date?: string; source_excerpt?: string }) => ({
+              title: t.title,
+              due_date: t.due_date,
+              source_note_id: newId,
+              source_excerpt: t.source_excerpt || data.text,
+            })),
           }),
-        });
-      } catch (err) {
-        console.error('Failed to toggle task:', err);
+        }).catch(console.warn);
       }
+
+      if (newId) {
+        router.push(`/notes/${newId}`);
+      }
+    } catch (err) {
+      console.error('File upload failed:', err);
+    } finally {
+      setIsUploading(false);
     }
   };
 
-  const filteredNotes = searchQuery.trim()
-    ? notes.filter(
-        (n) =>
-          n.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          n.folder.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (n.text && n.text.toLowerCase().includes(searchQuery.toLowerCase()))
-      )
-    : notes;
+  // Filter notes by search query
+  const filteredNotes = useMemo(() => {
+    if (!searchQuery.trim()) return notes;
+    const q = searchQuery.toLowerCase();
+    return notes.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        (n.text && n.text.toLowerCase().includes(q)) ||
+        (n.folder && n.folder.toLowerCase().includes(q))
+    );
+  }, [notes, searchQuery]);
 
   return (
     <div
       data-sada="1"
-      className="w-full min-h-screen flex flex-col md:flex-row bg-bg text-ink font-ui"
+      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col md:flex-row overflow-x-hidden"
     >
-      {/* Hidden File Input for Real Audio Upload */}
+      {/* Hidden Audio File Input */}
       <input
-        type="file"
         ref={fileInputRef}
+        type="file"
+        accept="audio/*"
         onChange={handleFileChange}
-        accept="audio/*,.flac,.mp3,.ogg,.wav,.webm,.m4a"
         className="hidden"
         aria-hidden="true"
       />
 
-      {/* App Sidebar */}
-      <AppSidebar currentRoute="notes" className="hidden md:flex" />
+      {/* Dynamic Left Sidebar */}
+      <AppSidebar
+        currentRoute="notes"
+        folders={dynamicFolders}
+        tags={dynamicTags}
+        tasksCount={tasks.length}
+        totalDurationSeconds={totalDuration}
+      />
 
       {/* Main Content Area */}
-      <main className="flex-1 basis-140 min-w-0 p-7 px-6 sm:px-10 pb-12 flex flex-col gap-7">
-        {/* Top Search & Actions Bar */}
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex-1 basis-80 flex items-center gap-2.5 px-4 h-12 rounded-input bg-surface border border-line focus-within:border-accent transition-colors">
-            <Icon name="search" size={18} className="text-muted shrink-0" />
-            <span className="sr-only">Search notes</span>
+      <div className="flex-1 min-w-0 flex flex-col bg-bg">
+        {/* Top Header Bar */}
+        <header className="h-18 px-7 border-b border-line flex items-center justify-between gap-5 bg-surface sticky top-0 z-30">
+          {/* Universal Search Bar */}
+          <div className="flex-1 max-w-160 relative">
+            <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-muted">
+              <Icon name="search" size={18} />
+            </div>
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search notes, transcripts, tags… ابحث في ملاحظاتك"
-              className="flex-1 min-w-0 border-0 bg-transparent text-body text-ink outline-none placeholder:text-muted"
+              placeholder="Search notes, transcripts, tags.. ابحث في ملاحظاتك"
+              className="w-full h-11 ps-10 pe-4 rounded-xl border border-line bg-surface-2 text-ink placeholder:text-muted text-body focus:outline-none focus:border-accent transition-colors"
             />
-          </label>
+          </div>
 
-          <Link
-            href="/chat"
-            className="flex items-center gap-2 h-12 px-4.5 rounded-input border border-line bg-surface text-ink text-body font-medium hover:bg-surface-2 transition-colors"
-          >
-            <Icon name="chat" size={18} />
-            <span>Ask Sada</span>
-          </Link>
-
-          <ThemeToggle />
-
-          {/* Account Menu */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              aria-label="Account"
-              className="w-12 h-12 rounded-t-full rounded-b-xl border-0 bg-gold text-surface font-display text-lg font-semibold flex items-center justify-center cursor-pointer select-none shadow-xs"
+          {/* Action Tools & User Profile */}
+          <div className="flex items-center gap-3">
+            <Link
+              href="/chat"
+              className="h-10 px-4 rounded-xl border border-line bg-surface text-ink text-caption font-medium hover:bg-surface-2 transition-colors flex items-center gap-2 no-underline"
             >
-              {user?.email ? user.email[0].toUpperCase() : 'S'}
-            </button>
+              <Icon name="chat" size={16} />
+              <span>Ask Sada</span>
+            </Link>
 
-            {showUserMenu && (
-              <div className="absolute right-0 top-14 w-65 p-4 rounded-card bg-surface border border-line shadow-md flex flex-col gap-3 z-50 animate-fade-up">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-caption font-semibold text-ink truncate">
-                    {user?.user_metadata?.full_name || (user?.email ? user.email.split('@')[0] : 'Guest User')}
-                  </span>
-                  <span className="text-micro text-muted truncate">
-                    {user?.email || 'Not signed in'}
-                  </span>
-                </div>
-                <div className="h-px bg-line" />
-                {user ? (
+            <ThemeToggle />
+
+            {/* User Profile Avatar Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowUserMenu((prev) => !prev)}
+                className="w-10 h-10 rounded-full bg-surface-2 border border-line text-ink flex items-center justify-center font-display font-semibold text-caption cursor-pointer hover:border-muted transition-colors"
+                aria-label="User account menu"
+              >
+                {user?.email ? user.email.slice(0, 2).toUpperCase() : 'U'}
+              </button>
+
+              {showUserMenu && (
+                <div className="absolute end-0 top-12 w-56 rounded-xl bg-surface border border-line p-2 shadow-lg flex flex-col gap-1 z-50">
+                  <div className="px-3 py-2 text-caption">
+                    <p className="m-0 font-semibold truncate">{user?.user_metadata?.full_name || 'My Account'}</p>
+                    <p className="m-0 text-micro text-muted truncate">{user?.email || 'Logged in'}</p>
+                  </div>
+                  <div className="h-px bg-line my-1" />
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowUserMenu(false);
-                      signOut();
-                    }}
-                    className="flex items-center gap-2 text-caption text-red hover:underline cursor-pointer bg-transparent border-0 p-0 font-medium"
+                    onClick={() => signOut()}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg text-caption text-rec hover:bg-surface-2 transition-colors cursor-pointer w-full text-start border-0 bg-transparent"
                   >
-                    <Icon name="delete" size={16} />
+                    <Icon name="close" size={16} />
                     <span>Sign out</span>
                   </button>
-                ) : (
-                  <Link
-                    href="/sign-in"
-                    onClick={() => setShowUserMenu(false)}
-                    className="flex items-center gap-2 text-caption text-accent-text hover:underline no-underline font-medium"
-                  >
-                    <span>Sign in with Supabase</span>
-                  </Link>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        </header>
 
-        {/* Hero Section */}
-        <HeroCard onUploadClick={handleUploadClick} />
+        {/* Dashboard Main Scrollable Area */}
+        <main className="p-7 px-6 sm:px-10 pb-16 flex flex-col gap-7">
+          {/* Hero Banner with Instant Audio Actions */}
+          <HeroCard onUploadClick={handleUploadClick} isUploading={isUploading} />
 
-        {/* Uploading Notification Bar if Active */}
-        {isUploading && (
-          <div className="p-3.5 px-5 rounded-input bg-gold-soft text-gold text-body font-medium flex items-center gap-3 animate-pulse-slow">
-            <Icon name="upload" size={18} />
-            <span>Transcribing audio with IFM Jais-ASR…</span>
+          {/* Main Workspace Layout */}
+          <div className="flex flex-col lg:flex-row gap-7 items-start">
+            {/* Real Notes List */}
+            <NoteList initialNotes={filteredNotes} />
+
+            {/* Right Information Rail */}
+            <aside className="w-full lg:w-85 shrink-0 flex flex-col gap-5">
+              <WaitingOnYouCard tasks={tasks} />
+              <AskSuggestionsCard recentTitle={notes[0]?.title} />
+            </aside>
           </div>
-        )}
-
-        {/* Notes and Side Panels */}
-        <div className="flex flex-col lg:flex-row gap-7 items-start">
-          <NoteList initialNotes={filteredNotes} />
-
-          <aside className="w-full lg:w-75 shrink-0 flex flex-col gap-5">
-            <WaitingOnYouCard tasks={tasks} onToggleTask={handleToggleTask} />
-            <AskSuggestionsCard />
-          </aside>
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

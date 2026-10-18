@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { AgentSteps } from './AgentSteps';
 import { CitationChip } from './CitationChip';
 import { ApprovalCard } from './ApprovalCard';
@@ -73,11 +75,38 @@ export function AssistantMessage({
           </div>
         )}
 
-        {/* Live streaming or completed response text */}
+        {/* Live streaming or completed response text rendered as rich markdown */}
         {content ? (
           <div className="flex flex-col gap-2.5 animate-fade-up">
-            <div className="whitespace-pre-wrap text-body leading-relaxed text-ink">
-              {content}
+            <div className="text-body leading-relaxed text-ink flex flex-col gap-2.5">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  p: ({ children }) => <p className="m-0 leading-relaxed">{children}</p>,
+                  strong: ({ children }) => (
+                    <strong className="font-semibold text-ink">{children}</strong>
+                  ),
+                  ul: ({ children }) => (
+                    <ul className="m-0 ps-5 list-disc flex flex-col gap-1.5">{children}</ul>
+                  ),
+                  ol: ({ children }) => (
+                    <ol className="m-0 ps-5 list-decimal flex flex-col gap-1.5">{children}</ol>
+                  ),
+                  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                  code: ({ children }) => (
+                    <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono text-micro text-ink">
+                      {children}
+                    </code>
+                  ),
+                  blockquote: ({ children }) => (
+                    <blockquote className="border-s-2 border-accent ps-3 my-1 text-muted italic">
+                      {children}
+                    </blockquote>
+                  ),
+                }}
+              >
+                {content}
+              </ReactMarkdown>
             </div>
             {citations.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -91,32 +120,6 @@ export function AssistantMessage({
                 ))}
               </div>
             )}
-          </div>
-        ) : isAnswered ? (
-          /* Formulated Answer from sada.html demo */
-          <div className="flex flex-col gap-3">
-            <p className="m-0 animate-fade-up">
-              Al Noor sent two voice notes this week. Between them they asked for five things. Two already exist as tasks, so I’ve left those alone.
-            </p>
-
-            <p
-              className="m-0 animate-fade-up"
-              style={{ animationDelay: '0.25s' }}
-            >
-              The three that are new: rework the hero section and send it before Thursday
-              <CitationChip label="1 · Landing page 0:41" />
-              , make the logo clearer on dark backgrounds
-              <CitationChip label="2 · Landing page 1:12" />
-              , and move pricing to three tiers
-              <CitationChip label="3 · Landing page 1:48" />.
-            </p>
-
-            <p
-              className="m-0 animate-fade-up"
-              style={{ animationDelay: '0.5s' }}
-            >
-              The client said <span lang="ar" dir="rtl" className="font-semibold">«قبل يوم الخميس»</span> for the deadline. I kept their words instead of guessing a date.
-            </p>
           </div>
         ) : null}
 

@@ -42,48 +42,56 @@ export function WaitingOnYouCard({
           Waiting on you
         </h2>
         <span className="text-micro px-2.5 py-0.5 rounded-full bg-gold-soft text-gold font-medium">
-          {remainingCount} tasks
+          {remainingCount} {remainingCount === 1 ? 'task' : 'tasks'}
         </span>
       </div>
 
-      <div className="flex flex-col">
-        {tasks.map((task, index) => {
-          const isDone = completedTitles.has(task.title);
-          return (
-            <div
-              key={index}
-              className="flex gap-3 items-start pt-3 border-t border-line first:pt-0 first:border-t-0"
-            >
-              <button
-                type="button"
-                aria-label={`Mark "${task.title}" done`}
-                onClick={() => toggleTask(task)}
-                className={`shrink-0 w-5.5 h-5.5 mt-0.5 rounded-md border transition-colors flex items-center justify-center cursor-pointer ${
-                  isDone
-                    ? 'bg-accent border-accent text-accent-ink'
-                    : 'border-muted hover:border-ink bg-transparent'
-                }`}
+      {tasks.length === 0 ? (
+        <div className="py-6 text-center text-caption text-muted flex flex-col items-center justify-center gap-1">
+          <Icon name="check" size={20} className="text-accent mb-1" />
+          <p className="m-0 font-medium">All caught up!</p>
+          <span className="text-micro text-muted">No pending tasks waiting on you.</span>
+        </div>
+      ) : (
+        <div className="flex flex-col">
+          {tasks.map((task, index) => {
+            const isDone = completedTitles.has(task.title);
+            return (
+              <div
+                key={index}
+                className="flex gap-3 items-start pt-3 border-t border-line first:pt-0 first:border-t-0"
               >
-                {isDone && <Icon name="check" size={12} strokeWidth={2.5} />}
-              </button>
-
-              <div className="flex flex-col gap-1 min-w-0">
-                <div
-                  dir="auto"
-                  className={`text-caption font-medium leading-snug transition-opacity ${
-                    isDone ? 'line-through text-muted' : 'text-ink'
+                <button
+                  type="button"
+                  aria-label={`Mark "${task.title}" done`}
+                  onClick={() => toggleTask(task)}
+                  className={`shrink-0 w-5.5 h-5.5 mt-0.5 rounded-md border transition-colors flex items-center justify-center cursor-pointer ${
+                    isDone
+                      ? 'bg-accent border-accent text-accent-ink'
+                      : 'border-muted hover:border-ink bg-transparent'
                   }`}
                 >
-                  {task.title}
-                </div>
-                <div className="text-micro text-muted">
-                  {task.source}
+                  {isDone && <Icon name="check" size={12} strokeWidth={2.5} />}
+                </button>
+
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div
+                    dir="auto"
+                    className={`text-caption font-medium leading-snug transition-opacity ${
+                      isDone ? 'line-through text-muted' : 'text-ink'
+                    }`}
+                  >
+                    {task.title}
+                  </div>
+                  <div className="text-micro text-muted">
+                    {task.source}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

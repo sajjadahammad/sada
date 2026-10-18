@@ -3,17 +3,20 @@ import Link from 'next/link';
 
 export interface AskSuggestionsCardProps {
   className?: string;
+  recentTitle?: string;
 }
 
-export function AskSuggestionsCard({ className = '' }: AskSuggestionsCardProps) {
+export function AskSuggestionsCard({ className = '', recentTitle }: AskSuggestionsCardProps) {
   const suggestions = [
     {
-      text: 'What did Al Noor Studio ask for this week?',
+      text: recentTitle
+        ? `What are the key points in "${recentTitle}"?`
+        : 'Summarize my recent voice notes',
       dir: 'ltr',
       lang: 'en',
     },
     {
-      text: 'قارن طلبات هذا الأسبوع بالأسبوع الماضي',
+      text: 'ما هي المهام والطلبات العاجلة في ملاحظاتي؟',
       dir: 'rtl',
       lang: 'ar',
     },

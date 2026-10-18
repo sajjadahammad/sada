@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { NoteItem } from '@/types/note';
 import { NoteCard } from './NoteCard';
@@ -34,25 +36,26 @@ export function NoteList({ initialNotes, className = '' }: NoteListProps) {
       </div>
 
       {/* Note Cards List */}
-      <div className="flex flex-col gap-3.5">
-        {visibleNotes.map((note, index) => (
-          <NoteCard key={note.id} note={note} index={index} />
-        ))}
-      </div>
+      {visibleNotes.length === 0 ? (
+        <div className="py-12 px-6 rounded-card-lg bg-surface border border-line flex flex-col items-center justify-center text-center gap-2">
+          <p className="m-0 text-title-sm font-semibold">No voice notes recorded yet</p>
+          <p className="m-0 text-caption text-muted max-w-sm">
+            Record a new voice note or upload an audio file above to automatically transcribe and extract tasks.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3.5">
+          {visibleNotes.map((note, index) => (
+            <NoteCard key={note.id} note={note} index={index} />
+          ))}
+        </div>
+      )}
 
       {/* Load More Button */}
       {visibleNotes.length < filteredNotes.length && (
         <button
           type="button"
           onClick={() => setDisplayCount((prev) => prev + 6)}
-          className="self-center h-10.5 px-5 rounded-xl border border-line bg-transparent text-ink text-body font-medium transition-colors hover:bg-surface-2 cursor-pointer mt-2"
-        >
-          Load more notes
-        </button>
-      )}
-      {visibleNotes.length >= filteredNotes.length && filteredNotes.length > 0 && (
-        <button
-          type="button"
           className="self-center h-10.5 px-5 rounded-xl border border-line bg-transparent text-ink text-body font-medium transition-colors hover:bg-surface-2 cursor-pointer mt-2"
         >
           Load more notes

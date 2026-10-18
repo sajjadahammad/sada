@@ -135,11 +135,12 @@ export function RecorderScreen({
 
       setStatusMessage('Creating note in workspace…');
 
-      // Create note in store
+      // Create note in database
       const noteRes = await fetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          id: transcribeData.id,
           title: defaultTitle || (detectedLang === 'ar' ? 'ملاحظة صوتية جديدة' : 'New Voice Note'),
           detected_language: detectedLang,
           duration_seconds: durationSeconds,
@@ -149,12 +150,31 @@ export function RecorderScreen({
           segments: transcribeData.segments || [
             { id: 's1', start: 0, end: durationSeconds, text: transcribedText },
           ],
+          summary: transcribeData.summary || transcribedText,
         }),
       });
 
       const noteData = await noteRes.json();
-      if (noteData?.note?.id) {
-        router.push(`/notes/${noteData.note.id}`);
+      const savedNoteId = noteData?.note?.id || transcribeData.id;
+
+      // If tasks were extracted from transcription, save them in database
+      if (Array.isArray(transcribeData.tasks) && transcribeData.tasks.length > 0 && savedNoteId) {
+        await fetch('/api/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tasks: transcribeData.tasks.map((t: { title: string; due_date?: string; source_excerpt?: string }) => ({
+              title: t.title,
+              due_date: t.due_date,
+              source_note_id: savedNoteId,
+              source_excerpt: t.source_excerpt || transcribedText,
+            })),
+          }),
+        }).catch(console.warn);
+      }
+
+      if (savedNoteId) {
+        router.push(`/notes/${savedNoteId}`);
       } else {
         router.push('/notes');
       }

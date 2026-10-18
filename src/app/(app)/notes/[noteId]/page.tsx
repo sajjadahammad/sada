@@ -24,22 +24,32 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
   const noteId = resolvedParams?.noteId || 'note_ar_01';
   const router = useRouter();
 
-  const [noteTitle, setNoteTitle] = useState('Landing page redesign, Al Noor Studio');
-  const [folder, setFolder] = useState('Clients · Al Noor');
-  const [lang, setLang] = useState('Arabic (Gulf) + English');
-  const [duration, setDuration] = useState('4:32');
-  const [totalSeconds, setTotalSeconds] = useState(272);
-  const [tags, setTags] = useState<string[]>(['# website', '# urgent']);
-  const [recordedAt, setRecordedAt] = useState('Recorded 18 Oct 2026, 11:20');
+  const isMockSeed =
+    noteId === 'note_ar_01' || noteId === 'note_en_02' || noteId === 'note_ar_03';
+
+  const [noteTitle, setNoteTitle] = useState(
+    isMockSeed ? 'متطلبات العميل - منصة التكنولوجيا المالية' : 'Voice note'
+  );
+  const [folder, setFolder] = useState(isMockSeed ? 'مشاريع العملاء' : 'Recent Recordings');
+  const [lang, setLang] = useState('Arabic');
+  const [duration, setDuration] = useState('0:00');
+  const [totalSeconds, setTotalSeconds] = useState(1);
+  const [tags, setTags] = useState<string[]>(['# voice-note']);
+  const [recordedAt, setRecordedAt] = useState('');
   const [summary, setSummary] = useState(
-    'Al Noor wants the hero section reworked and the logo made clearer on the dark background, with the new version sent before Thursday. Pricing should move to three tiers: Basic, Studio and Agency. Invoice to be emailed once the homepage is finished.'
+    isMockSeed
+      ? 'العميل يطلب إضافة لوحة تحكم باللغة العربية مع دعم الرسوم البيانية اللحظية وتحويل العملات قبل يوم الخميس القادم 22 أكتوبر.'
+      : ''
   );
 
-  const [segments, setSegments] = useState<TranscriptSegment[]>(mockSegments);
-  const [requestedWork, setRequestedWork] = useState<RequestedWorkItem[]>(mockRequestedWork);
+  const [segments, setSegments] = useState<TranscriptSegment[]>(isMockSeed ? mockSegments : []);
+  const [requestedWork, setRequestedWork] = useState<RequestedWorkItem[]>(
+    isMockSeed ? mockRequestedWork : []
+  );
+  const [audioUrl, setAudioUrl] = useState<string | undefined>(`/api/audio/${noteId}`);
 
   // Playback sync
-  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number>(2);
+  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number>(0);
   const [seekTime, setSeekTime] = useState<number | null>(null);
 
   // Task & summary saving
@@ -48,7 +58,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
   const [isConvertingTasks, setIsConvertingTasks] = useState(false);
   const [isTasksConverted, setIsTasksConverted] = useState(false);
 
-  // Fetch real note from API
+  // Fetch real note from API & Supabase
   useEffect(() => {
     let isMounted = true;
     async function loadNote() {
@@ -60,45 +70,75 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
             const n = data.note;
             if (n.title) setNoteTitle(n.title);
             if (n.folder) setFolder(n.folder);
-            if (n.tags) setTags(n.tags.map((t: string) => (t.startsWith('#') ? t : `# ${t}`)));
-            if (n.summary) setSummary(n.summary);
+            if (n.tags && Array.isArray(n.tags)) {
+              setTags(n.tags.map((t: string) => (t.startsWith('#') ? t : `# ${t}`)));
+            }
+            if (n.summary) {
+              setSummary(n.summary);
+            } else if (n.text) {
+              setSummary(n.text);
+            }
+
             if (n.duration_seconds) {
               setTotalSeconds(n.duration_seconds);
               const m = Math.floor(n.duration_seconds / 60);
               const s = n.duration_seconds % 60;
               setDuration(`${m}:${s < 10 ? '0' : ''}${s}`);
             }
+
             if (n.created_at) {
               const d = new Date(n.created_at);
               setRecordedAt(
                 `Recorded ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
               );
             }
+
             if (n.detected_language) {
               setLang(
-                n.detected_language === 'ar'
-                  ? 'Arabic (Gulf)'
+                n.detected_language === 'ar' || n.detected_language === '[BH]' || n.detected_language === '[msa]'
+                  ? 'Arabic'
                   : n.detected_language === 'en'
                   ? 'English'
                   : 'Arabic + English'
               );
             }
+
+            if (n.audio_url) {
+              setAudioUrl(n.audio_url);
+            } else {
+              setAudioUrl(`/api/audio/${noteId}`);
+            }
+
+            // Real segments from database
             if (Array.isArray(n.segments) && n.segments.length > 0) {
               setSegments(
-                n.segments.map((seg: { start: number; end: number; text: string }, idx: number) => {
-                  const mm = Math.floor(seg.start / 60);
-                  const ss = Math.floor(seg.start % 60);
-                  const isAr = /[\u0600-\u06FF]/.test(seg.text);
+                n.segments.map((seg: { start: number; end: number; text: string }) => {
+                  const mm = Math.floor((seg.start ?? 0) / 60);
+                  const ss = Math.floor((seg.start ?? 0) % 60);
+                  const isAr = /[\u0600-\u06FF]/.test(seg.text || '');
                   return {
                     time: `${mm}:${ss < 10 ? '0' : ''}${ss}`,
-                    text: seg.text,
+                    text: seg.text || '',
                     lang: isAr ? 'ar' : 'en',
                   };
                 })
               );
+            } else if (n.text) {
+              const isAr = /[\u0600-\u06FF]/.test(n.text);
+              setSegments([
+                {
+                  time: '0:00',
+                  text: n.text,
+                  lang: isAr ? 'ar' : 'en',
+                },
+              ]);
+            } else if (isMockSeed) {
+              setSegments(mockSegments);
+            } else {
+              setSegments([]);
             }
 
-            // Fetch real tasks associated with this note
+            // Fetch real tasks associated with this note from Supabase / API
             const tasksRes = await fetch('/api/tasks');
             if (tasksRes.ok) {
               const tasksData = await tasksRes.json();
@@ -118,6 +158,8 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
                       })
                     )
                   );
+                } else if (!isMockSeed) {
+                  setRequestedWork([]);
                 }
               }
             }
@@ -132,9 +174,9 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
     return () => {
       isMounted = false;
     };
-  }, [noteId]);
+  }, [noteId, isMockSeed]);
 
-  // Handle audio time updates to highlight active segment
+  // Handle audio time updates to highlight active segment safely
   const handleTimeUpdate = useCallback(
     (seconds: number) => {
       if (segments.length === 0) return;
@@ -143,24 +185,21 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
         segments.length - 1,
         Math.floor(progress * segments.length)
       );
-      setActiveSegmentIndex(computedIndex);
+      setActiveSegmentIndex((prev) => (prev !== computedIndex ? computedIndex : prev));
     },
     [segments.length, totalSeconds]
   );
 
   // Handle clicking time in SegmentList to seek AudioPlayer
-  const handlePlayFrom = useCallback(
-    (time: string) => {
-      const parts = time.split(':');
-      if (parts.length === 2) {
-        const secs = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-        setSeekTime(secs);
-      }
-    },
-    []
-  );
+  const handlePlayFrom = useCallback((time: string) => {
+    const parts = time.split(':');
+    if (parts.length === 2) {
+      const secs = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+      setSeekTime(secs);
+    }
+  }, []);
 
-  // Save summary to note
+  // Save summary to note in Supabase
   const handleSaveSummary = async () => {
     setIsSavingSummary(true);
     try {
@@ -178,7 +217,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
     }
   };
 
-  // Convert requested work items to real tasks in store
+  // Convert requested work items to real tasks in Supabase
   const handleTurnIntoTasks = async () => {
     setIsConvertingTasks(true);
     try {
@@ -250,8 +289,9 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
           />
           <AudioPlayer
             totalSeconds={totalSeconds}
-            initialSeconds={Math.min(72, totalSeconds)}
+            initialSeconds={0}
             seekTime={seekTime}
+            audioUrl={audioUrl || `/api/audio/${noteId}`}
             onTimeUpdate={handleTimeUpdate}
           />
           <SegmentList

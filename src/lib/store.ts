@@ -2,67 +2,8 @@ import { VoiceNote, TaskItem, PendingApproval } from './types';
 
 // In-memory workspace state for testing agent abilities
 class WorkspaceStore {
-  private notes: VoiceNote[] = [
-    {
-      id: 'note_ar_01',
-      title: 'متطلبات العميل - منصة التكنولوجيا المالية',
-      detected_language: 'ar',
-      duration_seconds: 48,
-      created_at: '2026-10-16T14:30:00Z',
-      folder: 'مشاريع العملاء',
-      tags: ['fintech', 'arabic', 'urgent'],
-      text: 'مرحباً يا فريق، تحدثت للتو مع العميل بخصوص منصة الدفع الجديدة. العميل يطلب بشكل عاجل إضافة لوحة تحكم متكاملة باللغة العربية مع دعم الرسوم البيانية اللحظية وتحويل العملات. الموعد النهائي لتسليم المرحلة الأولى هو يوم الخميس القادم 22 أكتوبر. ويجب أن نرسل نموذج أولي للمراجعة غداً مساءً، والتأكد من توافق واجهات برمجة التطبيقات مع المعايير المصرفية المحلية.',
-      segments: [
-        { id: 's1', start: 0.0, end: 7.2, text: 'مرحباً يا فريق، تحدثت للتو مع العميل بخصوص منصة الدفع الجديدة.' },
-        { id: 's2', start: 7.5, end: 18.0, text: 'العميل يطلب بشكل عاجل إضافة لوحة تحكم متكاملة باللغة العربية مع دعم الرسوم البيانية اللحظية وتحويل العملات.' },
-        { id: 's3', start: 18.5, end: 28.2, text: 'الموعد النهائي لتسليم المرحلة الأولى هو يوم الخميس القادم 22 أكتوبر.' },
-        { id: 's4', start: 28.6, end: 42.0, text: 'ويجب أن نرسل نموذج أولي للمراجعة غداً مساءً، والتأكد من توافق واجهات برمجة التطبيقات مع المعايير المصرفية المحلية.' }
-      ]
-    },
-    {
-      id: 'note_en_02',
-      title: 'Marketing Landing Page Client Review',
-      detected_language: 'en',
-      duration_seconds: 35,
-      created_at: '2026-10-17T09:15:00Z',
-      folder: 'Website Redesign',
-      tags: ['design', 'frontend', 'ui-ux'],
-      text: 'Hey team, here is the recap from the design review. The client loves the dark mode aesthetic, but requested three changes: first, replace the hero illustration with a dynamic interactive audio waveform preview. Second, add three customer testimonial cards right before the pricing table. Third, fix the navigation bar padding on mobile devices before our deployment on Monday.',
-      segments: [
-        { id: 's1', start: 0.0, end: 5.5, text: 'Hey team, here is the recap from the design review.' },
-        { id: 's2', start: 5.8, end: 14.2, text: 'The client loves the dark mode aesthetic, but requested three changes:' },
-        { id: 's3', start: 14.5, end: 24.0, text: 'first, replace hero illustration with dynamic interactive audio waveform preview and add three customer testimonial cards.' },
-        { id: 's4', start: 24.5, end: 34.5, text: 'Third, fix navigation bar padding on mobile devices before our deployment on Monday.' }
-      ]
-    },
-    {
-      id: 'note_ar_03',
-      title: 'ملاحظة صوتية - خطة الحملة الإعلانية',
-      detected_language: 'ar',
-      duration_seconds: 22,
-      created_at: '2026-10-17T11:00:00Z',
-      folder: 'التسويق',
-      tags: ['marketing', 'campaign'],
-      text: 'بخصوص حملة إطلاق Sada، سنركز على ميزة تحويل الملاحظات الصوتية إلى مهام فورية. نحتاج لإعداد 3 مقاطع فيديو قصيرة للتيك توك وتويتر قبل نهاية الأسبوع.',
-      segments: [
-        { id: 's1', start: 0.0, end: 10.0, text: 'بخصوص حملة إطلاق Sada، سنركز على ميزة تحويل الملاحظات الصوتية إلى مهام فورية.' },
-        { id: 's2', start: 10.5, end: 21.5, text: 'نحتاج لإعداد 3 مقاطع فيديو قصيرة للتيك توك وتويتر قبل نهاية الأسبوع.' }
-      ]
-    }
-  ];
-
-  private tasks: TaskItem[] = [
-    {
-      id: 'task_101',
-      title: 'Fix navigation bar padding on mobile devices',
-      status: 'pending',
-      due_date: '2026-10-19',
-      source_note_id: 'note_en_02',
-      source_excerpt: 'fix the navigation bar padding on mobile devices before our deployment on Monday',
-      created_at: '2026-10-17T09:30:00Z'
-    }
-  ];
-
+  private notes: VoiceNote[] = [];
+  private tasks: TaskItem[] = [];
   private approvals: PendingApproval[] = [];
 
   // Notes API

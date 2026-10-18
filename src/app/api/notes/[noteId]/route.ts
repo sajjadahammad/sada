@@ -1,43 +1,67 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
 import { store } from '@/lib/store';
-import { mockSegments } from '@/mocks/segments';
-import { mockNotes } from '@/mocks/notes';
+import fs from 'fs';
+import path from 'path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function getAudioUrlIfPresent(noteId: string): string | undefined {
+  const audioDir = path.join(process.cwd(), 'public', 'audio');
+  if (
+    fs.existsSync(path.join(audioDir, `${noteId}.webm`)) ||
+    fs.existsSync(path.join(audioDir, `${noteId}.wav`))
+  ) {
+    return `/api/audio/${noteId}`;
+  }
+  return undefined;
+}
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ noteId: string }> }
 ) {
   const { noteId } = await context.params;
-  const note = store.getNote(noteId);
 
-  if (note) {
-    return NextResponse.json({ note });
+  // 1. Try Supabase with user isolation
+  try {
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    const userId = user?.id;
+
+    const supabase = createAdminClient();
+    let query = supabase.from('notes').select('*').eq('id', noteId);
+
+    // If authenticated, ensure the note belongs to this user
+    if (userId) {
+      query = query.eq('user_id', userId);
+    }
+
+    const { data: dbNote, error } = await query.single();
+
+    if (!error && dbNote) {
+      const audioUrl = getAudioUrlIfPresent(noteId);
+      return NextResponse.json({
+        note: {
+          ...dbNote,
+          audio_url: audioUrl || dbNote.audio_url,
+        },
+      });
+    }
+  } catch (err) {
+    console.warn('Supabase note by id error:', err);
   }
 
-  // Check mock notes if not in memory store
-  const mock = mockNotes.find((n) => n.id === noteId);
-  if (mock) {
+  // 2. Try memory store
+  const note = store.getNote(noteId);
+  if (note) {
+    const audioUrl = getAudioUrlIfPresent(noteId);
     return NextResponse.json({
       note: {
-        id: mock.id,
-        title: mock.title,
-        detected_language: mock.lang === 'Arabic (Gulf)' ? 'ar' : 'en',
-        duration_seconds: 272,
-        created_at: new Date().toISOString(),
-        folder: mock.folder,
-        tags: ['website', 'urgent'],
-        text: mockSegments.map((s) => s.text).join(' '),
-        segments: mockSegments.map((s, idx) => ({
-          id: `seg_${idx}`,
-          start: idx * 30,
-          end: (idx + 1) * 30,
-          text: s.text,
-        })),
-        summary:
-          'Al Noor wants the hero section reworked and the logo made clearer on the dark background, with the new version sent before Thursday. Pricing should move to three tiers: Basic, Studio and Agency. Invoice to be emailed once the homepage is finished.',
+        ...note,
+        audio_url: audioUrl,
       },
     });
   }
@@ -53,18 +77,31 @@ export async function PATCH(
     const { noteId } = await context.params;
     const body = await req.json();
 
-    const updated = store.updateNoteMetadata(noteId, {
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    const userId = user?.id;
+
+    const updates = {
       title: body.title,
       folder: body.folder,
       tags: body.tags,
       summary: body.summary,
-    });
+    };
 
-    if (!updated) {
-      return NextResponse.json({ error: 'Note not found' }, { status: 404 });
+    // Update in Supabase
+    try {
+      const supabase = createAdminClient();
+      let query = supabase.from('notes').update(updates).eq('id', noteId);
+      if (userId) {
+        query = query.eq('user_id', userId);
+      }
+      await query;
+    } catch (dbErr) {
+      console.warn('Supabase note patch warning:', dbErr);
     }
 
-    return NextResponse.json({ note: updated });
+    const updated = store.updateNoteMetadata(noteId, updates);
+    return NextResponse.json({ note: updated || { id: noteId, ...updates } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Update failed';
     return NextResponse.json({ error: message }, { status: 500 });

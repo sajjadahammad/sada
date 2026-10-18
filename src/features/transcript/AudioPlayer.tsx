@@ -8,15 +8,17 @@ export interface AudioPlayerProps {
   totalSeconds?: number;
   initialSeconds?: number;
   seekTime?: number | null;
+  audioUrl?: string;
   onTimeUpdate?: (seconds: number) => void;
   onSeek?: (seconds: number) => void;
   className?: string;
 }
 
 export function AudioPlayer({
-  totalSeconds = 272, // 4:32
-  initialSeconds = 72, // 1:12
+  totalSeconds = 272,
+  initialSeconds = 0,
   seekTime,
+  audioUrl,
   onTimeUpdate,
   onSeek,
   className = '',
@@ -25,17 +27,15 @@ export function AudioPlayer({
   const [currentSeconds, setCurrentSeconds] = useState(initialSeconds);
   const [speed, setSpeed] = useState<'1×' | '1.25×' | '1.5×' | '2×'>('1×');
 
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+
   useEffect(() => {
-    if (typeof seekTime === 'number') {
-      setCurrentSeconds(seekTime);
-    }
-  }, [seekTime]);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const oscillatorRef = useRef<OscillatorNode | null>(null);
-  const gainNodeRef = useRef<GainNode | null>(null);
+    onTimeUpdateRef.current = onTimeUpdate;
+  }, [onTimeUpdate]);
 
   const barHeights = useMemo(() => getWaveformBarHeights(), []);
-  const playedIndex = Math.min(72, Math.round((currentSeconds / totalSeconds) * 72));
+  const playedIndex = Math.min(72, Math.round((currentSeconds / (totalSeconds || 1)) * 72));
 
   const speedMultiplier = {
     '1×': 1,
@@ -44,94 +44,83 @@ export function AudioPlayer({
     '2×': 2,
   }[speed];
 
-  // Playback timer ticker
+  // Sync seekTime from external component
+  useEffect(() => {
+    if (typeof seekTime === 'number' && Number.isFinite(seekTime)) {
+      setCurrentSeconds(seekTime);
+      if (audioRef.current) {
+        try {
+          audioRef.current.currentTime = seekTime;
+        } catch {
+          // ignore seek bounds
+        }
+      }
+    }
+  }, [seekTime]);
+
+  // Sync playback speed
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = speedMultiplier;
+    }
+  }, [speedMultiplier]);
+
+  // Fallback timer ticker if audioUrl is absent
   useEffect(() => {
     let timer: NodeJS.Timeout | null = null;
-    if (isPlaying) {
+    if (isPlaying && !audioUrl) {
       timer = setInterval(() => {
         setCurrentSeconds((prev) => {
           if (prev >= totalSeconds) {
             setIsPlaying(false);
             return 0;
           }
-          const next = prev + 1;
-          if (onTimeUpdate) onTimeUpdate(next);
-          return next;
+          return prev + 1;
         });
       }, 1000 / speedMultiplier);
     }
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [isPlaying, totalSeconds, speedMultiplier, onTimeUpdate]);
+  }, [isPlaying, audioUrl, totalSeconds, speedMultiplier]);
 
-  // Web Audio subtle sound generation during play
+  // Notify parent safely in an effect rather than during render
   useEffect(() => {
-    if (isPlaying) {
-      try {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          audioContextRef.current = ctx;
+    onTimeUpdateRef.current?.(currentSeconds);
+  }, [currentSeconds]);
 
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(220, ctx.currentTime);
-
-          gain.gain.setValueAtTime(0.015, ctx.currentTime);
-
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-
-          oscillatorRef.current = osc;
-          gainNodeRef.current = gain;
+  const togglePlay = async () => {
+    const audio = audioRef.current;
+    if (audio && audioUrl) {
+      if (isPlaying) {
+        audio.pause();
+        setIsPlaying(false);
+      } else {
+        try {
+          await audio.play();
+          setIsPlaying(true);
+        } catch (err) {
+          console.warn('HTML5 audio play error:', err);
+          setIsPlaying(true);
         }
-      } catch {
-        // AudioContext not allowed or muted
       }
     } else {
-      if (oscillatorRef.current) {
-        try {
-          oscillatorRef.current.stop();
-          oscillatorRef.current.disconnect();
-        } catch {
-          // ignore
-        }
-        oscillatorRef.current = null;
-      }
-      if (audioContextRef.current) {
-        try {
-          audioContextRef.current.close();
-        } catch {
-          // ignore
-        }
-        audioContextRef.current = null;
-      }
+      setIsPlaying((prev) => !prev);
     }
-
-    return () => {
-      if (oscillatorRef.current) {
-        try {
-          oscillatorRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
-    };
-  }, [isPlaying]);
-
-  const togglePlay = () => {
-    setIsPlaying((prev) => !prev);
   };
 
   const handleBarClick = (index: number) => {
     const nextSeconds = Math.round((index / 72) * totalSeconds);
+    const audio = audioRef.current;
+    if (audio && audioUrl) {
+      try {
+        audio.currentTime = nextSeconds;
+      } catch {
+        // ignore
+      }
+    }
     setCurrentSeconds(nextSeconds);
     if (onSeek) onSeek(nextSeconds);
-    if (onTimeUpdate) onTimeUpdate(nextSeconds);
   };
 
   const cycleSpeed = () => {
@@ -145,6 +134,25 @@ export function AudioPlayer({
       aria-label="Audio player"
       className={`relative overflow-hidden p-5 px-6 rounded-card-lg bg-surface border border-line flex flex-wrap items-center gap-5 ${className}`}
     >
+      {/* Real HTML5 Audio Element */}
+      {audioUrl && (
+        <audio
+          ref={audioRef}
+          src={audioUrl}
+          preload="auto"
+          onTimeUpdate={(e) => {
+            const cur = Math.floor((e.currentTarget as HTMLAudioElement).currentTime);
+            setCurrentSeconds(cur);
+          }}
+          onEnded={() => {
+            setIsPlaying(false);
+            setCurrentSeconds(0);
+          }}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+        />
+      )}
+
       {/* Arch Play Button */}
       <button
         type="button"
