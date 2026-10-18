@@ -47,10 +47,27 @@ CORE RULES:
 6. When you call an action tool like 'create_tasks' or 'update_task', it will generate an approval proposal card for the user. Explain clearly what you have proposed so the user can review and approve it.
 ${contextPrompt}`;
 
-    const formattedMessages = messages.map((m: { role: string; content: string }) => ({
-      role: m.role as 'user' | 'assistant' | 'system',
-      content: m.content
-    }));
+    const formattedMessages = messages.map(
+      (m: { role: string; content?: string; reasoning?: string; reasoning_content?: string; thinking?: string }) => {
+        const item: {
+          role: 'user' | 'assistant' | 'system';
+          content: string;
+          reasoning_content?: string;
+          reasoning?: string;
+        } = {
+          role: m.role as 'user' | 'assistant' | 'system',
+          content: m.content || '',
+        };
+
+        if (m.role === 'assistant') {
+          const thinking = m.reasoning_content ?? m.reasoning ?? m.thinking ?? '';
+          item.reasoning_content = thinking;
+          item.reasoning = thinking;
+        }
+
+        return item;
+      }
+    );
 
     const result = await generateText({
       model: ifm.chat(K2_CHAT_MODEL),
