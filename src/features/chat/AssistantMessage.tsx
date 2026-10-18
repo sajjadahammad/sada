@@ -8,27 +8,31 @@ import { AgentStepProps } from './AgentStep';
 import { ProposedTaskItem, ApprovalDecision } from '@/types/chat';
 
 export interface AssistantMessageProps {
-  isThinking: boolean;
-  isTyping: boolean;
-  isAnswered: boolean;
-  showApproval: boolean;
-  steps: AgentStepProps[];
-  proposed: ProposedTaskItem[];
-  decision: ApprovalDecision;
-  onApprove: () => void;
-  onReject: () => void;
-  onReplay: () => void;
+  content?: string;
+  isThinking?: boolean;
+  isTyping?: boolean;
+  isAnswered?: boolean;
+  showApproval?: boolean;
+  steps?: AgentStepProps[];
+  proposed?: ProposedTaskItem[];
+  decision?: ApprovalDecision;
+  citations?: Array<{ noteId: string; title: string }>;
+  onApprove?: () => void;
+  onReject?: () => void;
+  onReplay?: () => void;
   className?: string;
 }
 
 export function AssistantMessage({
-  isThinking,
-  isTyping,
-  isAnswered,
-  showApproval,
-  steps,
-  proposed,
-  decision,
+  content,
+  isThinking = false,
+  isTyping = false,
+  isAnswered = true,
+  showApproval = false,
+  steps = [],
+  proposed = [],
+  decision = 'pending',
+  citations = [],
   onApprove,
   onReject,
   onReplay,
@@ -49,7 +53,7 @@ export function AssistantMessage({
       {/* Main Response Content */}
       <div className="flex-1 min-w-0 flex flex-col gap-3 text-body leading-loose">
         {/* Step-by-step progress */}
-        <AgentSteps steps={steps} />
+        {steps.length > 0 && <AgentSteps steps={steps} />}
 
         {/* Typing dots */}
         {isTyping && (
@@ -69,8 +73,27 @@ export function AssistantMessage({
           </div>
         )}
 
-        {/* Formulated Answer */}
-        {isAnswered && (
+        {/* Live streaming or completed response text */}
+        {content ? (
+          <div className="flex flex-col gap-2.5 animate-fade-up">
+            <div className="whitespace-pre-wrap text-body leading-relaxed text-ink">
+              {content}
+            </div>
+            {citations.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-micro text-muted font-medium">Sources:</span>
+                {citations.map((c, i) => (
+                  <CitationChip
+                    key={c.noteId || i}
+                    label={`${i + 1} · ${c.title || c.noteId}`}
+                    href={`/notes/${c.noteId}`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : isAnswered ? (
+          /* Formulated Answer from sada.html demo */
           <div className="flex flex-col gap-3">
             <p className="m-0 animate-fade-up">
               Al Noor sent two voice notes this week. Between them they asked for five things. Two already exist as tasks, so I’ve left those alone.
@@ -95,10 +118,10 @@ export function AssistantMessage({
               The client said <span lang="ar" dir="rtl" className="font-semibold">«قبل يوم الخميس»</span> for the deadline. I kept their words instead of guessing a date.
             </p>
           </div>
-        )}
+        ) : null}
 
         {/* Interactive Human-in-the-loop Approval Card */}
-        {showApproval && (
+        {showApproval && proposed.length > 0 && onApprove && onReject && (
           <ApprovalCard
             proposed={proposed}
             decision={decision}

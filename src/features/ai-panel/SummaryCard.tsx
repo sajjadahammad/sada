@@ -4,6 +4,8 @@ import { GirihPattern } from '@/components/brand/GirihPattern';
 export interface SummaryCardProps {
   summary?: string;
   badge?: string;
+  isSaving?: boolean;
+  isSaved?: boolean;
   onSave?: () => void;
   onEdit?: () => void;
   className?: string;
@@ -12,6 +14,8 @@ export interface SummaryCardProps {
 export function SummaryCard({
   summary = 'Al Noor wants the hero section reworked and the logo made clearer on the dark background, with the new version sent before Thursday. Pricing should move to three tiers: Basic, Studio and Agency. Invoice to be emailed once the homepage is finished.',
   badge = 'Draft · transcript rev. 2',
+  isSaving = false,
+  isSaved = false,
   onSave,
   onEdit,
   className = '',
@@ -46,9 +50,10 @@ export function SummaryCard({
         <button
           type="button"
           onClick={onSave}
-          className="h-10 px-4 rounded-xl border-0 bg-hero-ink text-hero-bg text-caption font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+          disabled={isSaving}
+          className="h-10 px-4 rounded-xl border-0 bg-hero-ink text-hero-bg text-caption font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
         >
-          Save summary
+          {isSaving ? 'Saving…' : isSaved ? 'Saved ✓' : 'Save summary'}
         </button>
         <button
           type="button"

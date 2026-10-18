@@ -6,12 +6,16 @@ import { RequestedWorkItem } from './RequestedWorkItem';
 
 export interface RequestedWorkListProps {
   items: RequestedWorkItemType[];
+  isConverting?: boolean;
+  isConverted?: boolean;
   onConvertToTasks?: () => void;
   className?: string;
 }
 
 export function RequestedWorkList({
   items,
+  isConverting = false,
+  isConverted = false,
   onConvertToTasks,
   className = '',
 }: RequestedWorkListProps) {
@@ -37,9 +41,14 @@ export function RequestedWorkList({
       <button
         type="button"
         onClick={onConvertToTasks}
-        className="mt-2.5 h-11.5 rounded-xl border-0 bg-accent text-accent-ink text-body font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+        disabled={isConverting || isConverted}
+        className="mt-2.5 h-11.5 rounded-xl border-0 bg-accent text-accent-ink text-body font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-70"
       >
-        Turn into {items.length} tasks
+        {isConverting
+          ? 'Creating tasks…'
+          : isConverted
+          ? `✓ ${items.length} tasks created in Workspace`
+          : `Turn into ${items.length} tasks`}
       </button>
 
       <div className="text-micro text-muted text-center pt-1.5">

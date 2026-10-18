@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { getWaveformBarHeights } from '@/mocks/segments';
 import { formatTime } from '@/lib/format-time';
 
 export interface AudioPlayerProps {
   totalSeconds?: number;
   initialSeconds?: number;
+  seekTime?: number | null;
+  onTimeUpdate?: (seconds: number) => void;
   onSeek?: (seconds: number) => void;
   className?: string;
 }
@@ -14,6 +16,8 @@ export interface AudioPlayerProps {
 export function AudioPlayer({
   totalSeconds = 272, // 4:32
   initialSeconds = 72, // 1:12
+  seekTime,
+  onTimeUpdate,
   onSeek,
   className = '',
 }: AudioPlayerProps) {
@@ -21,8 +25,103 @@ export function AudioPlayer({
   const [currentSeconds, setCurrentSeconds] = useState(initialSeconds);
   const [speed, setSpeed] = useState<'1×' | '1.25×' | '1.5×' | '2×'>('1×');
 
+  useEffect(() => {
+    if (typeof seekTime === 'number') {
+      setCurrentSeconds(seekTime);
+    }
+  }, [seekTime]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const oscillatorRef = useRef<OscillatorNode | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+
   const barHeights = useMemo(() => getWaveformBarHeights(), []);
-  const playedIndex = Math.round((currentSeconds / totalSeconds) * 72);
+  const playedIndex = Math.min(72, Math.round((currentSeconds / totalSeconds) * 72));
+
+  const speedMultiplier = {
+    '1×': 1,
+    '1.25×': 1.25,
+    '1.5×': 1.5,
+    '2×': 2,
+  }[speed];
+
+  // Playback timer ticker
+  useEffect(() => {
+    let timer: NodeJS.Timeout | null = null;
+    if (isPlaying) {
+      timer = setInterval(() => {
+        setCurrentSeconds((prev) => {
+          if (prev >= totalSeconds) {
+            setIsPlaying(false);
+            return 0;
+          }
+          const next = prev + 1;
+          if (onTimeUpdate) onTimeUpdate(next);
+          return next;
+        });
+      }, 1000 / speedMultiplier);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [isPlaying, totalSeconds, speedMultiplier, onTimeUpdate]);
+
+  // Web Audio subtle sound generation during play
+  useEffect(() => {
+    if (isPlaying) {
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioContextRef.current = ctx;
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(220, ctx.currentTime);
+
+          gain.gain.setValueAtTime(0.015, ctx.currentTime);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+
+          oscillatorRef.current = osc;
+          gainNodeRef.current = gain;
+        }
+      } catch {
+        // AudioContext not allowed or muted
+      }
+    } else {
+      if (oscillatorRef.current) {
+        try {
+          oscillatorRef.current.stop();
+          oscillatorRef.current.disconnect();
+        } catch {
+          // ignore
+        }
+        oscillatorRef.current = null;
+      }
+      if (audioContextRef.current) {
+        try {
+          audioContextRef.current.close();
+        } catch {
+          // ignore
+        }
+        audioContextRef.current = null;
+      }
+    }
+
+    return () => {
+      if (oscillatorRef.current) {
+        try {
+          oscillatorRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [isPlaying]);
 
   const togglePlay = () => {
     setIsPlaying((prev) => !prev);
@@ -32,6 +131,7 @@ export function AudioPlayer({
     const nextSeconds = Math.round((index / 72) * totalSeconds);
     setCurrentSeconds(nextSeconds);
     if (onSeek) onSeek(nextSeconds);
+    if (onTimeUpdate) onTimeUpdate(nextSeconds);
   };
 
   const cycleSpeed = () => {
@@ -50,7 +150,7 @@ export function AudioPlayer({
         type="button"
         onClick={togglePlay}
         aria-label={isPlaying ? 'Pause' : 'Play'}
-        className="relative shrink-0 w-14 h-16 rounded-t-full rounded-b-xl border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+        className="relative shrink-0 w-14 h-16 rounded-t-full rounded-b-xl border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer transition-transform active:scale-95 shadow-xs"
       >
         {isPlaying ? (
           <div className="flex gap-1 items-center justify-center">
@@ -66,7 +166,9 @@ export function AudioPlayer({
         {/* Ring pulse animation */}
         <span
           aria-hidden="true"
-          className="absolute inset-0 rounded-t-full rounded-b-xl border-2 border-accent animate-ring pointer-events-none"
+          className={`absolute inset-0 rounded-t-full rounded-b-xl border-2 border-accent pointer-events-none ${
+            isPlaying ? 'animate-ring' : ''
+          }`}
         />
       </button>
 
@@ -78,7 +180,7 @@ export function AudioPlayer({
         >
           {barHeights.map((h, i) => {
             const isPlayed = i < playedIndex;
-            const isNear = i >= playedIndex - 6 && i <= playedIndex;
+            const isNear = isPlaying && i >= playedIndex - 6 && i <= playedIndex;
             return (
               <button
                 key={i}

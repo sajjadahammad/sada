@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { Icon } from '@/components/icons/Icon';
@@ -11,24 +12,187 @@ import { WaitingOnYouCard } from '@/features/notes/WaitingOnYouCard';
 import { AskSuggestionsCard } from '@/features/notes/AskSuggestionsCard';
 import { mockNotes } from '@/mocks/notes';
 import { mockWaitingTasks } from '@/mocks/tasks';
+import { NoteItem } from '@/types/note';
+import { WaitingTask } from '@/types/task';
 
 export default function NotesPage() {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [notes, setNotes] = useState<NoteItem[]>(mockNotes);
+  const [tasks, setTasks] = useState<WaitingTask[]>(mockWaitingTasks);
+  const [isUploading, setIsUploading] = useState(false);
+
+  // Fetch live workspace notes and tasks
+  useEffect(() => {
+    async function loadWorkspace() {
+      try {
+        const [notesRes, tasksRes] = await Promise.all([
+          fetch('/api/notes'),
+          fetch('/api/tasks'),
+        ]);
+
+        if (notesRes.ok) {
+          const notesData = await notesRes.json();
+          if (Array.isArray(notesData.notes) && notesData.notes.length > 0) {
+            const mappedNotes: NoteItem[] = notesData.notes.map((n: {
+              id: string;
+              title: string;
+              detected_language?: string;
+              folder?: string;
+              duration_seconds?: number;
+              text?: string;
+              created_at?: string;
+            }) => {
+              const lang = n.detected_language === 'ar' ? 'Arabic' : 'English';
+              const glyph = n.detected_language === 'ar' ? 'ع' : 'EN';
+              const mins = Math.floor((n.duration_seconds || 60) / 60);
+              const secs = (n.duration_seconds || 60) % 60;
+              const durationStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+
+              return {
+                id: n.id,
+                glyph,
+                title: n.title,
+                folder: n.folder || 'Clients · Al Noor',
+                lang,
+                duration: durationStr,
+                durationSeconds: n.duration_seconds,
+                when: 'Recent',
+                status: 'Transcribed',
+                s: 'done' as const,
+                text: n.text,
+              };
+            });
+
+            // Combine with mockNotes avoiding duplicate IDs
+            setNotes((prev) => {
+              const existingIds = new Set(mappedNotes.map((m) => m.id));
+              const combined = [...mappedNotes, ...prev.filter((p) => !existingIds.has(p.id))];
+              return combined;
+            });
+          }
+        }
+
+        if (tasksRes.ok) {
+          const tasksData = await tasksRes.json();
+          if (Array.isArray(tasksData.tasks) && tasksData.tasks.length > 0) {
+            const liveTasks: WaitingTask[] = tasksData.tasks
+              .filter((t: { status?: string }) => t.status !== 'completed')
+              .map((t: { id: string; title: string; source_excerpt?: string }) => ({
+                id: t.id,
+                title: t.title,
+                source: t.source_excerpt || 'Voice note extraction',
+              }));
+
+            setTasks((prev) => {
+              const titles = new Set(liveTasks.map((l) => l.title));
+              return [...liveTasks, ...prev.filter((p) => !titles.has(p.title))];
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load workspace data:', err);
+      }
+    }
+
+    loadWorkspace();
+  }, []);
+
+  // Handle Audio File Upload
+  const handleUploadClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('language', 'auto');
+
+      const transcribeRes = await fetch('/api/transcribe', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!transcribeRes.ok) {
+        throw new Error('Transcription failed');
+      }
+
+      const transcribeData = await transcribeRes.json();
+
+      // Create new note in workspace store
+      const noteRes = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: file.name.replace(/\.[^/.]+$/, '') || 'Uploaded voice note',
+          detected_language: transcribeData.detected_language || 'ar',
+          duration_seconds: Math.round(transcribeData.duration_seconds || 30),
+          text: transcribeData.text || '',
+          segments: transcribeData.segments || [],
+        }),
+      });
+
+      if (noteRes.ok) {
+        const noteData = await noteRes.json();
+        router.push(`/notes/${noteData.note.id}`);
+      }
+    } catch (err) {
+      console.error('Upload error:', err);
+      alert('Could not transcribe audio. Please check network and file format.');
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // Handle task toggling
+  const handleToggleTask = async (task: WaitingTask, isCompleted: boolean) => {
+    if (task.id) {
+      try {
+        await fetch('/api/tasks', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: task.id,
+            status: isCompleted ? 'completed' : 'pending',
+          }),
+        });
+      } catch (err) {
+        console.error('Failed to toggle task:', err);
+      }
+    }
+  };
 
   const filteredNotes = searchQuery.trim()
-    ? mockNotes.filter(
+    ? notes.filter(
         (n) =>
           n.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           n.folder.toLowerCase().includes(searchQuery.toLowerCase()) ||
           (n.text && n.text.toLowerCase().includes(searchQuery.toLowerCase()))
       )
-    : mockNotes;
+    : notes;
 
   return (
     <div
       data-sada="1"
       className="w-full min-h-screen flex flex-col md:flex-row bg-bg text-ink font-ui"
     >
+      {/* Hidden File Input for Real Audio Upload */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        accept="audio/*,.flac,.mp3,.ogg,.wav,.webm,.m4a"
+        className="hidden"
+        aria-hidden="true"
+      />
+
       {/* App Sidebar */}
       <AppSidebar currentRoute="notes" className="hidden md:flex" />
 
@@ -68,14 +232,22 @@ export default function NotesPage() {
         </div>
 
         {/* Hero Section */}
-        <HeroCard />
+        <HeroCard onUploadClick={handleUploadClick} />
+
+        {/* Uploading Notification Bar if Active */}
+        {isUploading && (
+          <div className="p-3.5 px-5 rounded-input bg-gold-soft text-gold text-body font-medium flex items-center gap-3 animate-pulse-slow">
+            <Icon name="upload" size={18} />
+            <span>Transcribing audio with IFM Jais-ASR…</span>
+          </div>
+        )}
 
         {/* Notes and Side Panels */}
         <div className="flex flex-col lg:flex-row gap-7 items-start">
           <NoteList initialNotes={filteredNotes} />
 
           <aside className="w-full lg:w-75 shrink-0 flex flex-col gap-5">
-            <WaitingOnYouCard tasks={mockWaitingTasks} />
+            <WaitingOnYouCard tasks={tasks} onToggleTask={handleToggleTask} />
             <AskSuggestionsCard />
           </aside>
         </div>

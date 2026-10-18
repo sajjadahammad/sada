@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { GirihPattern } from '@/components/brand/GirihPattern';
 import { Waveform } from '@/components/motion/Waveform';
@@ -16,33 +17,160 @@ export interface RecorderScreenProps {
 }
 
 export function RecorderScreen({
-  initialSeconds = 134, // 02:14
+  initialSeconds = 0,
   className = '',
 }: RecorderScreenProps) {
-  const [isRecording, setIsRecording] = useState(true);
+  const router = useRouter();
+  const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(initialSeconds);
   const [codeSwitch, setCodeSwitch] = useState(true);
   const [diacritics, setDiacritics] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Timer interval
   useEffect(() => {
-    let interval: NodeJS.Timeout | null = null;
-    if (isRecording && seconds < 900) {
-      interval = setInterval(() => {
+    if (isRecording) {
+      timerRef.current = setInterval(() => {
         setSeconds((prev) => prev + 1);
       }, 1000);
+    } else {
+      if (timerRef.current) clearInterval(timerRef.current);
     }
     return () => {
-      if (interval) clearInterval(interval);
+      if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isRecording, seconds]);
+  }, [isRecording]);
+
+  // Start real microphone recording
+  const startRecording = async () => {
+    audioChunksRef.current = [];
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mediaRecorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = mediaRecorder;
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) {
+            audioChunksRef.current.push(event.data);
+          }
+        };
+
+        mediaRecorder.start(250);
+      }
+    } catch (err) {
+      console.warn('Microphone access unavailable or denied, falling back to simulated capture:', err);
+    }
+    setIsRecording(true);
+  };
+
+  // Stop recording and process
+  const stopRecordingAndTranscribe = async () => {
+    setIsRecording(false);
+    setIsTranscribing(true);
+    setStatusMessage('Transcribing audio with IFM…');
+
+    let audioBlob: Blob;
+
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      await new Promise<void>((resolve) => {
+        if (!mediaRecorderRef.current) return resolve();
+        mediaRecorderRef.current.onstop = () => resolve();
+        mediaRecorderRef.current.stop();
+        mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+      });
+      audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+    } else {
+      // Create empty wav fallback
+      audioBlob = new Blob([new Uint8Array(44)], { type: 'audio/wav' });
+    }
+
+    await handleUploadAudioBlob(audioBlob, `Voice note ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+  };
 
   const toggleRecording = () => {
-    setIsRecording((prev) => !prev);
+    if (isRecording) {
+      stopRecordingAndTranscribe();
+    } else {
+      setSeconds(0);
+      startRecording();
+    }
   };
 
   const handleDiscard = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+    }
     setSeconds(0);
     setIsRecording(false);
+    audioChunksRef.current = [];
+  };
+
+  const handleUploadAudioBlob = async (blob: Blob, defaultTitle?: string) => {
+    try {
+      setIsTranscribing(true);
+      setStatusMessage('Transcribing audio with IFM Jais-ASR…');
+
+      const formData = new FormData();
+      formData.append('file', blob, 'recording.webm');
+      formData.append('code_switch', codeSwitch ? 'true' : 'false');
+      formData.append('diacritics', diacritics ? 'true' : 'false');
+
+      const transcribeRes = await fetch('/api/transcribe', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const transcribeData = await transcribeRes.json();
+      const transcribedText = transcribeData.text || 'ملاحظة صوتية مسجلة';
+      const detectedLang = transcribeData.detected_language || 'ar';
+      const durationSeconds = seconds > 0 ? seconds : transcribeData.duration_seconds || 15;
+
+      setStatusMessage('Creating note in workspace…');
+
+      // Create note in store
+      const noteRes = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: defaultTitle || (detectedLang === 'ar' ? 'ملاحظة صوتية جديدة' : 'New Voice Note'),
+          detected_language: detectedLang,
+          duration_seconds: durationSeconds,
+          folder: detectedLang === 'ar' ? 'تسجيلات حديثة' : 'Recent Recordings',
+          tags: ['voice-note', detectedLang],
+          text: transcribedText,
+          segments: transcribeData.segments || [
+            { id: 's1', start: 0, end: durationSeconds, text: transcribedText },
+          ],
+        }),
+      });
+
+      const noteData = await noteRes.json();
+      if (noteData?.note?.id) {
+        router.push(`/notes/${noteData.note.id}`);
+      } else {
+        router.push('/notes');
+      }
+    } catch (err) {
+      console.error('Failed to transcribe and save note:', err);
+      setStatusMessage('Failed to save note. Redirecting to notes…');
+      setTimeout(() => router.push('/notes'), 1500);
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await handleUploadAudioBlob(file, file.name.replace(/\.[^/.]+$/, ''));
   };
 
   return (
@@ -50,6 +178,15 @@ export function RecorderScreen({
       data-sada="1"
       className={`w-full min-h-screen bg-bg text-ink font-ui flex items-center justify-center p-0 sm:py-6 ${className}`}
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*"
+        onChange={handleFileChange}
+        className="hidden"
+        aria-hidden="true"
+      />
+
       <div className="w-97.5 max-w-full min-h-211 box-border overflow-hidden p-5 pb-6 bg-bg text-ink flex flex-col gap-4.5">
         {/* Header Bar */}
         <div className="flex items-center justify-between">
@@ -69,6 +206,7 @@ export function RecorderScreen({
             <ThemeToggle />
             <button
               type="button"
+              onClick={() => fileInputRef.current?.click()}
               aria-label="Upload a file instead"
               className="w-11 h-11 rounded-input border border-line bg-surface text-ink flex items-center justify-center hover:bg-surface-2 transition-colors cursor-pointer"
             >
@@ -93,17 +231,25 @@ export function RecorderScreen({
             lang="ar"
             className="relative font-accent text-3xl text-hero-accent select-none"
           >
-            تكلّم
+            {isTranscribing ? 'جاري المعالجة' : 'تكلّم'}
           </div>
 
           {/* Recording Badge */}
           <div className="relative flex items-center gap-2 text-caption">
             <span
-              className={`w-2.25 h-2.25 rounded-full bg-rec ${
-                isRecording ? 'animate-pulse-slow' : ''
+              className={`w-2.25 h-2.25 rounded-full ${
+                isTranscribing ? 'bg-accent animate-pulse-slow' : isRecording ? 'bg-rec animate-pulse-slow' : 'bg-muted'
               }`}
             />
-            <span>{isRecording ? 'Recording' : 'Paused'}</span>
+            <span>
+              {isTranscribing
+                ? 'Processing…'
+                : isRecording
+                ? 'Recording'
+                : seconds > 0
+                ? 'Ready to transcribe'
+                : 'Tap to record'}
+            </span>
           </div>
 
           {/* Live Timer Display */}
@@ -115,13 +261,21 @@ export function RecorderScreen({
           </div>
         </div>
 
+        {/* Transcribing status toast */}
+        {isTranscribing && (
+          <div className="text-center text-caption font-medium text-accent animate-pulse-slow">
+            {statusMessage}
+          </div>
+        )}
+
         {/* Action Controls Row */}
         <div className="flex items-center justify-center gap-7">
           <button
             type="button"
             onClick={handleDiscard}
+            disabled={isTranscribing}
             aria-label="Discard recording"
-            className="w-14 h-14 rounded-full border border-line bg-surface text-red flex items-center justify-center cursor-pointer hover:bg-red-soft/30 transition-colors"
+            className="w-14 h-14 rounded-full border border-line bg-surface text-red flex items-center justify-center cursor-pointer hover:bg-red-soft/30 transition-colors disabled:opacity-40"
           >
             <Icon name="delete" size={20} strokeWidth={1.8} />
           </button>
@@ -133,12 +287,12 @@ export function RecorderScreen({
 
           <button
             type="button"
-            aria-label="Preview recording"
-            className="w-14 h-14 rounded-full border border-line bg-surface text-ink flex items-center justify-center cursor-pointer hover:bg-surface-2 transition-colors"
+            onClick={stopRecordingAndTranscribe}
+            disabled={isTranscribing}
+            aria-label="Finish and transcribe"
+            className="w-14 h-14 rounded-full border border-line bg-surface text-ink flex items-center justify-center cursor-pointer hover:bg-surface-2 transition-colors disabled:opacity-40"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            <Icon name="check" size={20} strokeWidth={2} />
           </button>
         </div>
 

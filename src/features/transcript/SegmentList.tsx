@@ -7,20 +7,25 @@ import { SegmentRow } from './SegmentRow';
 
 export interface SegmentListProps {
   segments: TranscriptSegment[];
+  activeSegmentIndex?: number;
   onPlayFrom?: (time: string) => void;
   className?: string;
 }
 
 export function SegmentList({
   segments,
+  activeSegmentIndex: controlledActiveIndex,
   onPlayFrom,
   className = '',
 }: SegmentListProps) {
   const [currentTab, setCurrentTab] = useState<TabType>('Timed segments');
-  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number>(2); // 1:12 active default
+  const [internalActiveIndex, setInternalActiveIndex] = useState<number>(2); // 1:12 active default
+
+  const activeSegmentIndex =
+    controlledActiveIndex !== undefined ? controlledActiveIndex : internalActiveIndex;
 
   const handlePlayFrom = (time: string, index: number) => {
-    setActiveSegmentIndex(index);
+    setInternalActiveIndex(index);
     if (onPlayFrom) onPlayFrom(time);
   };
 

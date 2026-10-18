@@ -6,20 +6,32 @@ import { Icon } from '@/components/icons/Icon';
 
 export interface WaitingOnYouCardProps {
   tasks: WaitingTask[];
+  onToggleTask?: (task: WaitingTask, isCompleted: boolean) => void;
   className?: string;
 }
 
-export function WaitingOnYouCard({ tasks, className = '' }: WaitingOnYouCardProps) {
+export function WaitingOnYouCard({
+  tasks,
+  onToggleTask,
+  className = '',
+}: WaitingOnYouCardProps) {
   const [completedTitles, setCompletedTitles] = useState<Set<string>>(new Set());
 
-  const toggleTask = (title: string) => {
+  const toggleTask = (task: WaitingTask) => {
+    const isNowDone = !completedTitles.has(task.title);
     setCompletedTitles((prev) => {
       const next = new Set(prev);
-      if (next.has(title)) next.delete(title);
-      else next.add(title);
+      if (next.has(task.title)) next.delete(task.title);
+      else next.add(task.title);
       return next;
     });
+
+    if (onToggleTask) {
+      onToggleTask(task, isNowDone);
+    }
   };
+
+  const remainingCount = tasks.filter((t) => !completedTitles.has(t.title)).length;
 
   return (
     <section
@@ -30,7 +42,7 @@ export function WaitingOnYouCard({ tasks, className = '' }: WaitingOnYouCardProp
           Waiting on you
         </h2>
         <span className="text-micro px-2.5 py-0.5 rounded-full bg-gold-soft text-gold font-medium">
-          {tasks.length} tasks
+          {remainingCount} tasks
         </span>
       </div>
 
@@ -45,7 +57,7 @@ export function WaitingOnYouCard({ tasks, className = '' }: WaitingOnYouCardProp
               <button
                 type="button"
                 aria-label={`Mark "${task.title}" done`}
-                onClick={() => toggleTask(task.title)}
+                onClick={() => toggleTask(task)}
                 className={`shrink-0 w-5.5 h-5.5 mt-0.5 rounded-md border transition-colors flex items-center justify-center cursor-pointer ${
                   isDone
                     ? 'bg-accent border-accent text-accent-ink'

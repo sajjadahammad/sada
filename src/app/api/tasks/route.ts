@@ -11,6 +11,19 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const data = await req.json();
+    if (Array.isArray(data.tasks)) {
+      const created = data.tasks.map((item: { title: string; due_date?: string; source_note_id?: string; source_excerpt?: string }) =>
+        store.addTask({
+          title: item.title,
+          status: 'pending',
+          due_date: item.due_date,
+          source_note_id: item.source_note_id,
+          source_excerpt: item.source_excerpt,
+        })
+      );
+      return NextResponse.json({ tasks: created });
+    }
+
     if (!data.title) {
       return NextResponse.json({ error: 'Title is required' }, { status: 400 });
     }

@@ -9,7 +9,7 @@ export interface ApprovalCardProps {
   decision: ApprovalDecision;
   onApprove: () => void;
   onReject: () => void;
-  onReplay: () => void;
+  onReplay?: () => void;
   onEdit?: () => void;
   className?: string;
 }
@@ -134,13 +134,15 @@ export function ApprovalCard({
               ? `${proposed.length} tasks saved to Tasks.`
               : 'Rejected. Nothing was saved.'}
           </span>
-          <button
-            type="button"
-            onClick={onReplay}
-            className="h-8.5 px-3 rounded-lg border border-line bg-transparent text-ink text-micro cursor-pointer hover:bg-surface-2 transition-colors"
-          >
-            Replay run
-          </button>
+          {onReplay && (
+            <button
+              type="button"
+              onClick={onReplay}
+              className="h-8.5 px-3 rounded-lg border border-line bg-transparent text-ink text-micro cursor-pointer hover:bg-surface-2 transition-colors"
+            >
+              Replay run
+            </button>
+          )}
         </div>
       )}
     </section>
