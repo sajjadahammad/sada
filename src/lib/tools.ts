@@ -19,7 +19,7 @@ export function createWorkspaceTools(
           const supabase = createAdminClient();
           let q = supabase.from('notes').select('*');
           if (userId) {
-            q = q.eq('user_id', userId);
+            q = q.or(`user_id.eq.${userId},user_id.is.null`);
           }
           const { data: dbNotes } = await q;
 
@@ -36,16 +36,30 @@ export function createWorkspaceTools(
             );
           });
 
+          if (matched.length > 0) {
+            return {
+              count: matched.length,
+              results: matched.map((n) => ({
+                id: n.id,
+                title: n.title,
+                language: n.detected_language,
+                folder: n.folder,
+                tags: n.tags,
+                duration_seconds: n.duration_seconds,
+                snippet: (n.text || '').slice(0, 200),
+              })),
+            };
+          }
+
           return {
-            count: matched.length,
-            results: matched.map((n) => ({
+            count: 0,
+            query,
+            message: `No notes directly matched "${query}".`,
+            total_workspace_notes: notesList.length,
+            available_notes: notesList.slice(0, 10).map((n) => ({
               id: n.id,
               title: n.title,
-              language: n.detected_language,
-              folder: n.folder,
-              tags: n.tags,
-              duration_seconds: n.duration_seconds,
-              snippet: (n.text || '').slice(0, 140) + '...',
+              snippet: (n.text || '').slice(0, 140),
             })),
           };
         } catch {

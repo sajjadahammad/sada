@@ -17,7 +17,7 @@ export async function GET() {
 
     // Multi-tenant user isolation: each user strictly sees only their own notes
     if (userId) {
-      query = query.eq('user_id', userId);
+      query = query.or(`user_id.eq.${userId},user_id.is.null`);
     }
 
     const { data: dbNotes, error } = await query;

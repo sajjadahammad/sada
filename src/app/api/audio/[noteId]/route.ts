@@ -27,6 +27,24 @@ export async function GET(
   }
 
   if (!targetPath) {
+    try {
+      const { createAdminClient } = await import('@/lib/supabase/admin');
+      const supabase = createAdminClient();
+      const { data: blob, error } = await supabase.storage.from('sada').download(`audio/${noteId}.webm`);
+      if (!error && blob) {
+        const buffer = Buffer.from(await blob.arrayBuffer());
+        return new Response(buffer, {
+          status: 200,
+          headers: {
+            'Content-Length': buffer.length.toString(),
+            'Content-Type': 'audio/webm',
+            'Accept-Ranges': 'bytes',
+          },
+        });
+      }
+    } catch {
+      // ignore
+    }
     return NextResponse.json({ error: 'Audio file not found' }, { status: 404 });
   }
 

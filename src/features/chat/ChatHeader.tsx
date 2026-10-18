@@ -12,7 +12,7 @@ export interface ChatHeaderProps {
 }
 
 export function ChatHeader({
-  title = 'Pending requests this week',
+  title = 'Chat with Sada',
   subtitle = 'K2 Horizon · reads only your private notes',
   onReplay,
   onNewChat,
@@ -68,16 +68,6 @@ export function ChatHeader({
             <span>New chat</span>
           </button>
         )}
-
-        {/* Replay run button */}
-        <button
-          type="button"
-          onClick={onReplay}
-          className="flex items-center gap-1.5 h-10.5 px-3.5 rounded-xl border border-line bg-transparent text-ink text-caption font-medium hover:bg-surface-2 transition-colors cursor-pointer"
-        >
-          <Icon name="refresh" size={16} strokeWidth={2} />
-          <span>Replay run</span>
-        </button>
       </div>
     </header>
   );

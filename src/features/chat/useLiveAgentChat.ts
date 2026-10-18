@@ -2,9 +2,8 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { AgentStepProps } from './AgentStep';
-import { ProposedTaskItem, ApprovalDecision, ConversationItem } from '@/types/chat';
+import { ProposedTaskItem, ApprovalDecision } from '@/types/chat';
 import { PendingApproval } from '@/lib/types';
-import { mockAgentSteps, mockProposedTasks } from '@/mocks/conversations';
 
 export interface ChatMessage {
   id: string;
@@ -21,11 +20,18 @@ export interface ChatMessage {
 }
 
 export interface UseLiveAgentChatOptions {
+  conversationId?: string;
   selectedNoteId?: string;
   initialQuery?: string;
+  onTitleUpdate?: (title: string) => void;
 }
 
-export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentChatOptions = {}) {
+export function useLiveAgentChat({
+  conversationId,
+  selectedNoteId,
+  initialQuery,
+  onTitleUpdate,
+}: UseLiveAgentChatOptions = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isThinking, setIsThinking] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
@@ -38,11 +44,57 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
     decision: ApprovalDecision;
   } | null>(null);
 
-  // Fallback demo state if user wants demo simulation or replays
-  const [isDemoMode, setIsDemoMode] = useState(!initialQuery);
+  // Demo mode is explicitly OFF by default for real user chats
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const demoTimersRef = useRef<NodeJS.Timeout[]>([]);
-  const [demoPhase, setDemoPhase] = useState(6);
+  const [demoPhase, setDemoPhase] = useState(0);
   const [demoDecision, setDemoDecision] = useState<ApprovalDecision>('pending');
+
+  // Load existing messages when conversationId changes
+  useEffect(() => {
+    if (!conversationId) {
+      setMessages([]);
+      return;
+    }
+
+    let isMounted = true;
+    async function loadConversationMessages() {
+      try {
+        const res = await fetch(`/api/conversations/${conversationId}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.messages && Array.isArray(data.messages) && isMounted) {
+            setMessages(
+              data.messages.map((m: {
+                id: string;
+                role: 'user' | 'assistant';
+                content: string;
+                meta?: string;
+                steps?: AgentStepProps[];
+                citations?: Array<{ noteId: string; title: string }>;
+                approval?: { id: string; proposed: ProposedTaskItem[]; decision: ApprovalDecision };
+              }) => ({
+                id: m.id,
+                role: m.role,
+                content: m.content,
+                meta: m.meta || undefined,
+                steps: m.steps || undefined,
+                citations: m.citations || undefined,
+                approval: m.approval || undefined,
+              }))
+            );
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load conversation messages:', err);
+      }
+    }
+
+    loadConversationMessages();
+    return () => {
+      isMounted = false;
+    };
+  }, [conversationId]);
 
   const clearDemoTimers = useCallback(() => {
     demoTimersRef.current.forEach((t) => clearTimeout(t));
@@ -61,6 +113,18 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
       }, ms);
       demoTimersRef.current.push(id);
     });
+  }, [clearDemoTimers]);
+
+  const startNewChat = useCallback(() => {
+    clearDemoTimers();
+    setIsDemoMode(false);
+    setMessages([]);
+    setStreamingText('');
+    setCurrentSteps([]);
+    setCurrentCitations([]);
+    setCurrentApproval(null);
+    setIsThinking(false);
+    setIsTyping(false);
   }, [clearDemoTimers]);
 
   const sendMessage = useCallback(
@@ -84,6 +148,24 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
       setCurrentSteps([]);
       setCurrentCitations([]);
       setCurrentApproval(null);
+
+      // Persist user message to Supabase
+      if (conversationId) {
+        fetch(`/api/conversations/${conversationId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messageId: userMsg.id,
+            role: 'user',
+            content: text,
+            meta: userMsg.meta,
+          }),
+        }).catch(console.warn);
+
+        if (onTitleUpdate && messages.length === 0) {
+          onTitleUpdate(text.slice(0, 40));
+        }
+      }
 
       try {
         const history = [...messages, userMsg].map((m) => ({
@@ -122,59 +204,57 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
           if (done) break;
 
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n\n');
+          const lines = buffer.split('\n');
           buffer = lines.pop() || '';
 
           for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('data: ')) {
-              try {
-                const event = JSON.parse(trimmed.slice(6));
+            if (!line.startsWith('data: ')) continue;
+            const dataStr = line.slice(6).trim();
+            if (!dataStr) continue;
 
-                if (event.type === 'step') {
-                  setIsThinking(false);
-                  stepMap.set(event.id || event.toolName, {
-                    label: event.label,
-                    detail: event.detail,
-                    running: event.running,
-                    done: event.done,
-                    labelAnim: event.running ? 'animate-pulse-slow' : 'none',
-                  });
-                  setCurrentSteps(Array.from(stepMap.values()));
-                } else if (event.type === 'text-delta') {
-                  setIsThinking(false);
-                  setIsTyping(false);
-                  accumulatedText += event.delta;
-                  setStreamingText(accumulatedText);
-                } else if (event.type === 'finish') {
-                  if (event.approvals && event.approvals.length > 0) {
-                    const firstAppr = event.approvals[0] as PendingApproval;
-                    capturedApproval = firstAppr;
-                    const tasksList = (firstAppr.payload?.tasks as Array<{
-                      title: string;
-                      due_date?: string;
-                      source_note_id?: string;
-                    }>) || [];
-                    setCurrentApproval({
-                      id: firstAppr.id,
-                      decision: 'pending',
-                      proposed: tasksList.map((t, idx) => ({
-                        title: t.title,
-                        due: t.due_date ? `«${t.due_date}»` : 'Not specified',
-                        src: t.source_note_id || 'Voice note',
-                        delay: `${(0.1 * idx + 0.15).toFixed(2)}s`,
-                      })),
-                    });
-                  }
+            try {
+              const event = JSON.parse(dataStr);
 
-                  if (event.citations) {
-                    finalCitations = event.citations;
-                    setCurrentCitations(finalCitations);
-                  }
-                }
-              } catch (parseErr) {
-                console.error('SSE parse error:', parseErr);
+              if (event.type === 'step') {
+                setIsThinking(false);
+                setIsTyping(true);
+                const stepKey = event.step.callId;
+                const existing = stepMap.get(stepKey);
+                stepMap.set(stepKey, {
+                  ...existing,
+                  label: event.step.label || existing?.label || 'Processing',
+                  detail: event.step.detail || existing?.detail || '',
+                  state: event.step.state || 'running',
+                  at: event.step.stepIndex ?? existing?.at ?? 1,
+                });
+                setCurrentSteps(Array.from(stepMap.values()));
+              } else if (event.type === 'text-delta') {
+                setIsThinking(false);
+                setIsTyping(false);
+                accumulatedText += event.text;
+                setStreamingText(accumulatedText);
+              } else if (event.type === 'approval') {
+                capturedApproval = event.approval;
+                setCurrentApproval({
+                  id: capturedApproval?.id || `appr_${Date.now()}`,
+                  proposed: ((capturedApproval?.details?.tasks as Array<{
+                    title: string;
+                    due_date?: string;
+                    source_note_id?: string;
+                  }>) || []).map((t, idx) => ({
+                    title: t.title,
+                    due: t.due_date ? `«${t.due_date}»` : 'Not specified',
+                    src: t.source_note_id || 'Voice note',
+                    delay: `${(0.1 * idx + 0.15).toFixed(2)}s`,
+                  })),
+                  decision: 'pending',
+                });
+              } else if (event.type === 'citations') {
+                finalCitations = event.citations || [];
+                setCurrentCitations(finalCitations);
               }
+            } catch {
+              // Ignore non-json lines
             }
           }
         }
@@ -182,18 +262,19 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
         setIsThinking(false);
         setIsTyping(false);
 
-        // Commit assistant message to history
+        const finalSteps = Array.from(stepMap.values());
         const assistantMsg: ChatMessage = {
           id: `asst_${Date.now()}`,
           role: 'assistant',
           content: accumulatedText,
-          steps: Array.from(stepMap.values()),
-          citations: finalCitations,
+          meta: `Sada · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          steps: finalSteps.length > 0 ? finalSteps : undefined,
+          citations: finalCitations.length > 0 ? finalCitations : undefined,
           approval: capturedApproval
             ? {
                 id: capturedApproval.id,
                 decision: 'pending',
-                proposed: ((capturedApproval.payload.tasks as Array<{
+                proposed: ((capturedApproval.details?.tasks as Array<{
                   title: string;
                   due_date?: string;
                   source_note_id?: string;
@@ -212,23 +293,35 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
         setCurrentSteps([]);
         setCurrentCitations([]);
         setCurrentApproval(null);
+
+        // Persist assistant response to Supabase
+        if (conversationId) {
+          fetch(`/api/conversations/${conversationId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messageId: assistantMsg.id,
+              role: 'assistant',
+              content: accumulatedText,
+              meta: assistantMsg.meta,
+              steps: assistantMsg.steps,
+              citations: assistantMsg.citations,
+              approval: assistantMsg.approval,
+            }),
+          }).catch(console.warn);
+        }
       } catch (err: unknown) {
         console.error('Failed to send live agent chat message:', err);
         setIsThinking(false);
         setIsTyping(false);
       }
     },
-    [messages, selectedNoteId, clearDemoTimers]
+    [messages, selectedNoteId, conversationId, onTitleUpdate, clearDemoTimers]
   );
 
   // Handle Approvals
   const handleApprove = useCallback(
     async (approvalId?: string) => {
-      if (isDemoMode) {
-        setDemoDecision('approved');
-        return;
-      }
-
       const targetId = approvalId || currentApproval?.id;
       if (!targetId) return;
 
@@ -252,16 +345,11 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
         console.error('Approval failed:', err);
       }
     },
-    [isDemoMode, currentApproval]
+    [currentApproval]
   );
 
   const handleReject = useCallback(
     async (approvalId?: string) => {
-      if (isDemoMode) {
-        setDemoDecision('rejected');
-        return;
-      }
-
       const targetId = approvalId || currentApproval?.id;
       if (!targetId) return;
 
@@ -285,7 +373,7 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
         console.error('Reject failed:', err);
       }
     },
-    [isDemoMode, currentApproval]
+    [currentApproval]
   );
 
   // Auto-run query if initialQuery passed from Dashboard or Note Detail
@@ -295,39 +383,14 @@ export function useLiveAgentChat({ selectedNoteId, initialQuery }: UseLiveAgentC
     }
   }, [initialQuery, sendMessage]);
 
-  // Demo step states matching sada.html
-  const demoSteps = mockAgentSteps.map((s) => {
-    const isRun = demoPhase === s.at;
-    const isDone = demoPhase > s.at;
-    return {
-      label: isDone ? s.doneLabel : s.label,
-      detail: s.detail,
-      running: isRun,
-      done: isDone,
-      waiting: !isRun && !isDone,
-      opacity: isRun || isDone ? '1' : '0.45',
-      labelAnim: isRun ? 'animate-pulse-slow' : 'none',
-    };
-  });
-
   return {
     isDemoMode,
     demoPhase,
     demoDecision,
-    demoSteps,
-    demoProposed: mockProposedTasks,
-    startNewChat: () => {
-      clearDemoTimers();
-      setIsDemoMode(false);
-      setMessages([]);
-      setStreamingText('');
-      setCurrentSteps([]);
-      setCurrentCitations([]);
-      setCurrentApproval(null);
-      setIsThinking(false);
-      setIsTyping(false);
-    },
+    demoSteps: [],
+    demoProposed: [],
     runDemo,
+    startNewChat,
     messages,
     isThinking,
     isTyping,
