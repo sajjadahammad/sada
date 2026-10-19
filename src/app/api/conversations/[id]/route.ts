@@ -1,138 +1,126 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
+import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
+import { newId } from '@/lib/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+type Ctx = { params: Promise<{ id: string }> };
+
+const notFound = () => NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+
+export async function GET(_req: NextRequest, context: Ctx) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   const { id } = await context.params;
+  if (!isSafeId(id)) return notFound();
 
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id;
+    const db = createAdminClient();
+    const { data: conversation } = await db
+      .from('conversations')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (!conversation) return notFound();
 
-    const supabase = createAdminClient();
-
-    // Fetch conversation
-    let convoQuery = supabase.from('conversations').select('*').eq('id', id);
-    if (userId) {
-      convoQuery = convoQuery.eq('user_id', userId);
-    }
-    const { data: conversation } = await convoQuery.single();
-
-    // Fetch messages
-    const { data: messages, error } = await supabase
+    const { data: messages, error } = await db
       .from('chat_messages')
       .select('*')
       .eq('conversation_id', id)
       .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message);
 
-    return NextResponse.json({
-      conversation: conversation || { id, title: 'Conversation' },
-      messages: error || !messages ? [] : messages,
-    });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    // The approval stored on a message is a snapshot from when it was sent; the approvals table
+    // holds the user's actual decision, so a reload shows "Saved"/"Rejected" instead of pending again.
+    const approvalIds = (messages ?? []).map((m) => m.approval?.id).filter((x): x is string => typeof x === 'string');
+    if (approvalIds.length > 0) {
+      const { data: rows } = await db.from('approvals').select('id, status').eq('user_id', userId).in('id', approvalIds);
+      const status = new Map((rows ?? []).map((r: { id: string; status: string }) => [r.id, r.status]));
+      for (const m of messages ?? []) {
+        if (m.approval?.id && status.has(m.approval.id)) m.approval = { ...m.approval, decision: status.get(m.approval.id) };
+      }
+    }
+
+    return NextResponse.json({ conversation, messages: messages ?? [] });
+  } catch (err) {
+    console.error('Conversation fetch error:', err);
+    return NextResponse.json({ error: 'Could not load the conversation' }, { status: 500 });
   }
 }
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function POST(req: NextRequest, context: Ctx) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   const { id } = await context.params;
+  if (!isSafeId(id)) return notFound();
 
   try {
-    const body = await req.json();
-    const { role, content, meta, steps, citations, approval, messageId } = body;
+    const body = await req.json().catch(() => null);
+    const { role, content, meta, steps, citations, approval, reasoning } = body ?? {};
 
-    if (!role || !content) {
-      return NextResponse.json({ error: 'Role and content are required' }, { status: 400 });
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' || !content.trim()) {
+      return NextResponse.json({ error: 'A user/assistant role and non-empty content are required' }, { status: 400 });
     }
 
-    const supabase = createAdminClient();
+    const db = createAdminClient();
+    const now = new Date().toISOString();
 
-    // Ensure parent conversation row exists in DB before inserting message
-    const { data: existingConvo } = await supabase
-      .from('conversations')
-      .select('id')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (!existingConvo) {
-      const authClient = await createClient();
-      const { data: { user } } = await authClient.auth.getUser();
-      await supabase.from('conversations').upsert({
+    const { data: convo } = await db.from('conversations').select('id, user_id').eq('id', id).maybeSingle();
+    if (convo && convo.user_id !== userId) return notFound();
+    if (!convo) {
+      const { error } = await db.from('conversations').insert({
         id,
-        user_id: user?.id || null,
+        user_id: userId,
         title: role === 'user' ? content.trim().slice(0, 45) : 'Conversation',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        created_at: now,
+        updated_at: now,
       });
+      if (error) throw new Error(error.message);
     }
 
-    const newMsg = {
-      id: messageId || `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      conversation_id: id,
-      role,
-      content,
-      meta: meta || null,
-      steps: steps || null,
-      citations: citations || null,
-      approval: approval || null,
-      created_at: new Date().toISOString(),
-    };
-
-    const { data: inserted, error } = await supabase
+    // Server-generated id: client ids (user_<ms>) collide across users on the shared primary key.
+    const { data: inserted, error } = await db
       .from('chat_messages')
-      .insert(newMsg)
+      .insert({
+        id: newId('msg'),
+        conversation_id: id,
+        role,
+        content: content.slice(0, 50_000),
+        meta: typeof meta === 'string' ? meta.slice(0, 200) : null,
+        steps: Array.isArray(steps) ? steps : null,
+        citations: Array.isArray(citations) ? citations : null,
+        approval: approval && typeof approval === 'object' ? approval : null,
+        reasoning: typeof reasoning === 'string' ? reasoning.slice(0, 50_000) : null,
+        created_at: now,
+      })
       .select()
       .single();
+    if (error) throw new Error(error.message);
 
-    if (error) {
-      console.warn('Error inserting chat message to Supabase:', error);
-    }
-
-    // Update conversation timestamp and title if it's the first user message
-    try {
-      const updateData: Record<string, unknown> = {
-        updated_at: new Date().toISOString(),
-      };
-      if (role === 'user') {
-        const titleSnippet = content.trim().slice(0, 45);
-        if (titleSnippet) {
-          updateData.title = titleSnippet;
-        }
-      }
-      await supabase.from('conversations').update(updateData).eq('id', id);
-    } catch {
-      // ignore
-    }
-
-    return NextResponse.json({ message: inserted || newMsg });
+    await db.from('conversations').update({ updated_at: now }).eq('id', id).eq('user_id', userId);
+    return NextResponse.json({ message: inserted });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Message save error:', err);
+    return NextResponse.json({ error: 'Could not save the message' }, { status: 500 });
   }
 }
 
-export async function DELETE(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(_req: NextRequest, context: Ctx) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   const { id } = await context.params;
-  try {
-    const supabase = createAdminClient();
-    await supabase.from('conversations').delete().eq('id', id);
-    return NextResponse.json({ success: true });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+  if (!isSafeId(id)) return notFound();
+
+  const { error } = await createAdminClient().from('conversations').delete().eq('id', id).eq('user_id', userId);
+  if (error) {
+    console.error('Conversation delete error:', error);
+    return NextResponse.json({ error: 'Could not delete the conversation' }, { status: 500 });
   }
+  return NextResponse.json({ success: true });
 }

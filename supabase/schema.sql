@@ -12,6 +12,8 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles enable row level security;
+drop policy if exists "Allow users to read their own profile" on public.profiles;
+drop policy if exists "Allow users to update their own profile" on public.profiles;
 create policy "Allow users to read their own profile" on public.profiles for select using (auth.uid() = id);
 create policy "Allow users to update their own profile" on public.profiles for update using (auth.uid() = id);
 
@@ -30,11 +32,17 @@ create table if not exists public.notes (
   summary text
 );
 
+-- RLS: rows are private to their owner. The Next.js server uses the service-role key (bypasses RLS)
+-- and scopes every query by user_id itself; these policies protect direct access with the anon key.
 alter table public.notes enable row level security;
-create policy "Allow public/anon read notes" on public.notes for select using (true);
-create policy "Allow authenticated/anon insert notes" on public.notes for insert with check (true);
-create policy "Allow update notes" on public.notes for update using (true);
-create policy "Allow delete notes" on public.notes for delete using (true);
+drop policy if exists "Allow public/anon read notes" on public.notes;
+drop policy if exists "Allow authenticated/anon insert notes" on public.notes;
+drop policy if exists "Allow update notes" on public.notes;
+drop policy if exists "Allow delete notes" on public.notes;
+drop policy if exists "notes_owner_all" on public.notes;
+create policy "notes_owner_all" on public.notes for all
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create index if not exists notes_user_created_idx on public.notes (user_id, created_at desc);
 
 -- 3. Tasks Table
 create table if not exists public.tasks (
@@ -49,7 +57,11 @@ create table if not exists public.tasks (
 );
 
 alter table public.tasks enable row level security;
-create policy "Allow all access to tasks" on public.tasks for all using (true);
+drop policy if exists "Allow all access to tasks" on public.tasks;
+drop policy if exists "tasks_owner_all" on public.tasks;
+create policy "tasks_owner_all" on public.tasks for all
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create index if not exists tasks_user_created_idx on public.tasks (user_id, created_at desc);
 
 -- 4. Conversations & Chat Messages
 create table if not exists public.conversations (
@@ -69,14 +81,42 @@ create table if not exists public.chat_messages (
   steps jsonb,
   citations jsonb,
   approval jsonb,
+  reasoning text,
   created_at timestamptz default now()
 );
 
+-- Model reasoning trace; IFM requires assistant turns to be replayed with it verbatim.
+alter table public.chat_messages add column if not exists reasoning text;
+
 alter table public.conversations enable row level security;
-create policy "Allow all access to conversations" on public.conversations for all using (true);
+drop policy if exists "Allow all access to conversations" on public.conversations;
+drop policy if exists "conversations_owner_all" on public.conversations;
+create policy "conversations_owner_all" on public.conversations for all
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create index if not exists conversations_user_updated_idx on public.conversations (user_id, updated_at desc);
 
 alter table public.chat_messages enable row level security;
-create policy "Allow all access to chat_messages" on public.chat_messages for all using (true);
+drop policy if exists "Allow all access to chat_messages" on public.chat_messages;
+drop policy if exists "chat_messages_owner_all" on public.chat_messages;
+create policy "chat_messages_owner_all" on public.chat_messages for all
+  using (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()))
+  with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()));
+create index if not exists chat_messages_convo_created_idx on public.chat_messages (conversation_id, created_at);
+
+-- 4b. Agent approvals (human-in-the-loop). Written only by the server (service role).
+create table if not exists public.approvals (
+  id text primary key,
+  user_id uuid not null references auth.users on delete cascade,
+  action_type text not null,
+  summary text,
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  created_at timestamptz default now()
+);
+
+alter table public.approvals enable row level security;
+drop policy if exists "approvals_owner_read" on public.approvals;
+create policy "approvals_owner_read" on public.approvals for select using (auth.uid() = user_id);
 
 -- 5. Insert initial seed data into notes and tasks
 insert into public.notes (id, title, detected_language, duration_seconds, created_at, folder, tags, text, segments, summary)
@@ -131,3 +171,11 @@ values
   now() - interval '1 day'
 )
 on conflict (id) do nothing;
+
+-- 6. Seed rows above have no owner and are invisible under owner-only RLS. Give them to the demo
+-- account (a no-op if it does not exist). Any other ownerless rows must be claimed manually, e.g.
+--   update public.notes set user_id = '<your-user-uuid>' where user_id is null;
+update public.notes set user_id = (select id from auth.users where email = 'demo@sada.studio' limit 1)
+  where user_id is null and id in ('note_ar_01', 'note_en_02', 'note_ar_03');
+update public.tasks set user_id = (select id from auth.users where email = 'demo@sada.studio' limit 1)
+  where user_id is null and id = 'task_101';

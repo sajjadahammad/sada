@@ -1,67 +1,48 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
+import { getUserId, unauthorized } from '@/lib/auth';
+import { newId } from '@/lib/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id;
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
 
-    const supabase = createAdminClient();
-    let query = supabase.from('conversations').select('*').order('updated_at', { ascending: false });
+  const { data, error } = await createAdminClient()
+    .from('conversations')
+    .select('*')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false });
 
-    if (userId) {
-      query = query.eq('user_id', userId);
-    }
-
-    const { data: conversations, error } = await query;
-
-    if (!error && Array.isArray(conversations)) {
-      return NextResponse.json({ conversations });
-    }
-  } catch (err) {
-    console.warn('Failed to fetch conversations:', err);
+  if (error) {
+    console.error('Conversations fetch error:', error);
+    return NextResponse.json({ error: 'Could not load conversations' }, { status: 500 });
   }
-
-  return NextResponse.json({ conversations: [] });
+  return NextResponse.json({ conversations: data ?? [] });
 }
 
 export async function POST(req: NextRequest) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id || null;
-
     const body = await req.json().catch(() => ({}));
-    const id = body.id || `convo_${Date.now().toString(36)}`;
-    const title = body.title || 'New conversation';
+    const now = new Date().toISOString();
+    const title = typeof body?.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 80) : 'New conversation';
 
-    const newConvo = {
-      id,
-      user_id: userId,
-      title,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    const supabase = createAdminClient();
-    const { data: inserted, error } = await supabase
+    // The id is always generated here; a client-chosen id could collide with another user's conversation.
+    const { data, error } = await createAdminClient()
       .from('conversations')
-      .insert(newConvo)
+      .insert({ id: newId('convo'), user_id: userId, title, created_at: now, updated_at: now })
       .select()
       .single();
 
-    if (!error && inserted) {
-      return NextResponse.json({ conversation: inserted });
-    }
-
-    return NextResponse.json({ conversation: newConvo });
+    if (error) throw new Error(error.message);
+    return NextResponse.json({ conversation: data });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Conversation create error:', err);
+    return NextResponse.json({ error: 'Could not create the conversation' }, { status: 500 });
   }
 }

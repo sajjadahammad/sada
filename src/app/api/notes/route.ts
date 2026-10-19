@@ -1,93 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
-import { store } from '@/lib/store';
+import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
+import { listNotes, newId } from '@/lib/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id;
-
-    const supabase = createAdminClient();
-    let query = supabase.from('notes').select('*').order('created_at', { ascending: false });
-
-    // Multi-tenant user isolation: each user strictly sees only their own notes
-    if (userId) {
-      query = query.or(`user_id.eq.${userId},user_id.is.null`);
-    }
-
-    let { data: dbNotes, error } = await query;
-
-    // Fallback: If current user has no notes yet, load workspace notes so the experience is never dummy or empty
-    if (!error && Array.isArray(dbNotes) && dbNotes.length === 0 && userId) {
-      const fallbackQuery = await supabase.from('notes').select('*').order('created_at', { ascending: false });
-      if (!fallbackQuery.error && Array.isArray(fallbackQuery.data) && fallbackQuery.data.length > 0) {
-        dbNotes = fallbackQuery.data;
-      }
-    }
-
-    if (!error && Array.isArray(dbNotes)) {
-      return NextResponse.json({ notes: dbNotes });
-    }
+    return NextResponse.json({ notes: await listNotes(userId) });
   } catch (err) {
-    console.warn('Supabase notes fetch fallback:', err);
+    console.error('Notes fetch error:', err);
+    return NextResponse.json({ error: 'Could not load notes' }, { status: 500 });
   }
-
-  return NextResponse.json({ notes: store.getNotes() });
 }
 
 export async function POST(req: NextRequest) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id || null;
+    const data = await req.json().catch(() => null);
+    if (!data || typeof data !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
-    const data = await req.json();
-    const noteId = data.id || `note_${Date.now().toString(36)}`;
+    const noteId = data.id === undefined ? newId('note') : data.id;
+    if (!isSafeId(noteId)) {
+      return NextResponse.json({ error: 'Invalid note id' }, { status: 400 });
+    }
 
+    const db = createAdminClient();
+
+    // The id may come from the client (audio is uploaded under it first); never overwrite someone else's note.
+    const { data: existing } = await db.from('notes').select('user_id').eq('id', noteId).maybeSingle();
+    if (existing && existing.user_id !== userId) {
+      return NextResponse.json({ error: 'Note id already in use' }, { status: 409 });
+    }
+
+    const str = (v: unknown, fallback: string, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : fallback);
     const notePayload = {
       id: noteId,
       user_id: userId,
-      title: data.title || 'تسجيل صوتي جديد',
-      detected_language: data.detected_language || 'ar',
-      duration_seconds: data.duration_seconds || 15,
-      created_at: data.created_at || new Date().toISOString(),
-      folder: data.folder || 'تسجيلات حديثة',
-      tags: data.tags || ['voice-note'],
-      text: data.text || '',
-      segments: data.segments || [],
-      summary: data.summary || null,
+      title: str(data.title, 'تسجيل صوتي جديد', 200),
+      detected_language: str(data.detected_language, 'ar', 20),
+      duration_seconds: Number.isFinite(data.duration_seconds) ? Math.max(0, Math.round(data.duration_seconds)) : 0,
+      folder: str(data.folder, 'تسجيلات حديثة', 100),
+      tags: Array.isArray(data.tags) ? data.tags.filter((t: unknown) => typeof t === 'string').slice(0, 20) : ['voice-note'],
+      text: str(data.text, '', 200_000),
+      segments: Array.isArray(data.segments) ? data.segments : [],
+      summary: typeof data.summary === 'string' ? data.summary.slice(0, 1000) : null,
     };
 
-    // Keep in memory store for immediate sync
-    store.addNote(notePayload);
-
-    // Save to Supabase
-    try {
-      const supabase = createAdminClient();
-      const { data: inserted, error } = await supabase
-        .from('notes')
-        .upsert(notePayload)
-        .select()
-        .single();
-
-      if (!error && inserted) {
-        return NextResponse.json({ note: inserted });
-      }
-      if (error) {
-        console.warn('Supabase note insert warning:', error);
-      }
-    } catch (dbErr) {
-      console.warn('Supabase notes insert error:', dbErr);
-    }
-
-    return NextResponse.json({ note: notePayload });
+    const { data: saved, error } = await db.from('notes').upsert(notePayload).select().single();
+    if (error) throw new Error(error.message);
+    return NextResponse.json({ note: saved });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Note save error:', err);
+    return NextResponse.json({ error: 'Could not save the note' }, { status: 500 });
   }
 }

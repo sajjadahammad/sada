@@ -16,7 +16,14 @@ import {
   executeCreateTasks,
   executeSaveSummary,
 } from '../src/lib/mcp/tools';
-import { createAdminClient } from '../src/lib/supabase/admin';
+import { listNotes, listTasks } from '../src/lib/workspace';
+
+// The server uses the service-role key, so it must be pinned to exactly one user.
+const USER_ID = process.env.SADA_USER_ID;
+if (!USER_ID) {
+  console.error('SADA_USER_ID (the auth.users uuid whose workspace to expose) is required.');
+  process.exit(1);
+}
 
 const server = new McpServer({
   name: 'sada-mcp-server',
@@ -31,7 +38,7 @@ server.registerTool(
     inputSchema: SearchNotesInputSchema.shape,
   },
   async (args) => {
-    const res = await executeSearchNotes(args);
+    const res = await executeSearchNotes(args, USER_ID);
     return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
   }
 );
@@ -43,7 +50,7 @@ server.registerTool(
     inputSchema: ReadTranscriptInputSchema.shape,
   },
   async (args) => {
-    const res = await executeReadTranscript(args);
+    const res = await executeReadTranscript(args, USER_ID);
     return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
   }
 );
@@ -55,7 +62,7 @@ server.registerTool(
     inputSchema: ListTasksInputSchema.shape,
   },
   async (args) => {
-    const res = await executeListTasks(args);
+    const res = await executeListTasks(args, USER_ID);
     return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
   }
 );
@@ -67,7 +74,7 @@ server.registerTool(
     inputSchema: CreateTasksInputSchema.shape,
   },
   async (args) => {
-    const res = await executeCreateTasks(args);
+    const res = await executeCreateTasks(args, USER_ID);
     return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
   }
 );
@@ -79,7 +86,7 @@ server.registerTool(
     inputSchema: SaveSummaryInputSchema.shape,
   },
   async (args) => {
-    const res = await executeSaveSummary(args);
+    const res = await executeSaveSummary(args, USER_ID);
     return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
   }
 );
@@ -94,10 +101,9 @@ server.registerResource(
     mimeType: 'application/json',
   },
   async (uri) => {
-    const supabase = createAdminClient();
-    const { data: notes } = await supabase.from('notes').select('*').order('created_at', { ascending: false });
+    const notes = await listNotes(USER_ID);
     return {
-      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(notes || [], null, 2) }],
+      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(notes, null, 2) }],
     };
   }
 );
@@ -111,10 +117,9 @@ server.registerResource(
     mimeType: 'application/json',
   },
   async (uri) => {
-    const supabase = createAdminClient();
-    const { data: tasks } = await supabase.from('tasks').select('*').order('created_at', { ascending: false });
+    const tasks = await listTasks(USER_ID);
     return {
-      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(tasks || [], null, 2) }],
+      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(tasks, null, 2) }],
     };
   }
 );

@@ -8,6 +8,7 @@ import { ChatHeader } from '@/features/chat/ChatHeader';
 import { UserMessage } from '@/features/chat/UserMessage';
 import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
+import { ChatError } from '@/features/chat/ChatError';
 import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
 import { ConversationItem } from '@/types/chat';
 import { Icon } from '@/components/icons/Icon';
@@ -83,6 +84,8 @@ function ChatContent() {
     currentSteps,
     currentCitations,
     currentApproval,
+    error,
+    clearError,
     sendMessage,
     handleApprove,
     handleReject,
@@ -251,6 +254,8 @@ function ChatContent() {
             />
           )}
         </div>
+
+        <ChatError message={error} onDismiss={clearError} />
 
         {/* Floating Chat Composer */}
         <div className="p-7 px-6 sm:px-9 pt-0">

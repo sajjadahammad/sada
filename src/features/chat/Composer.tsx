@@ -90,6 +90,7 @@ export function Composer({
     try {
       const formData = new FormData();
       formData.append('file', audioBlob, 'chat_voice.webm');
+      formData.append('persist', 'false'); // dictation only: no stored audio or summary
 
       const res = await fetch('/api/transcribe', {
         method: 'POST',

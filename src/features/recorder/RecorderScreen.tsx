@@ -128,7 +128,10 @@ export function RecorderScreen({
         body: formData,
       });
 
-      const transcribeData = await transcribeRes.json();
+      const transcribeData = await transcribeRes.json().catch(() => ({}));
+      if (!transcribeRes.ok) {
+        throw new Error(transcribeData?.error || 'Transcription failed');
+      }
       const transcribedText = transcribeData.text || 'ملاحظة صوتية مسجلة';
       const detectedLang = transcribeData.detected_language || 'ar';
       const durationSeconds = seconds > 0 ? seconds : transcribeData.duration_seconds || 15;

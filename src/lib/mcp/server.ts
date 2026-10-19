@@ -44,19 +44,19 @@ export const SADA_MCP_TOOLS: McpToolDefinition[] = [
 export async function executeMcpTool(
   name: string,
   args: Record<string, unknown>,
-  userId?: string | null
+  userId: string
 ): Promise<unknown> {
   switch (name) {
     case 'search_notes':
       return executeSearchNotes(args as Parameters<typeof executeSearchNotes>[0], userId);
     case 'read_note_transcript':
-      return executeReadTranscript(args as Parameters<typeof executeReadTranscript>[0]);
+      return executeReadTranscript(args as Parameters<typeof executeReadTranscript>[0], userId);
     case 'list_tasks':
       return executeListTasks(args as Parameters<typeof executeListTasks>[0], userId);
     case 'create_tasks':
       return executeCreateTasks(args as Parameters<typeof executeCreateTasks>[0], userId);
     case 'save_summary':
-      return executeSaveSummary(args as Parameters<typeof executeSaveSummary>[0]);
+      return executeSaveSummary(args as Parameters<typeof executeSaveSummary>[0], userId);
     default:
       throw new Error(`Unknown MCP tool: ${name}`);
   }

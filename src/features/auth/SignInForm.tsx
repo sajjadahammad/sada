@@ -71,32 +71,12 @@ export function SignInForm({
 
     try {
       const supabase = createClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
       if (error) {
-        if (error.message.includes('Email not confirmed')) {
-          // Attempt auto-confirm helper
-          const confirmRes = await fetch('/api/auth/confirm', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: email.trim() }),
-          });
-          if (confirmRes.ok) {
-            // retry login
-            const retry = await supabase.auth.signInWithPassword({
-              email: email.trim(),
-              password,
-            });
-            if (!retry.error) {
-              if (onSuccess) onSuccess();
-              else router.push('/notes');
-              return;
-            }
-          }
-        }
         setErrorMsg(error.message);
         setLoading(false);
         return;

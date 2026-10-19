@@ -23,6 +23,7 @@ export function ApprovalCard({
   onEdit,
   className = '',
 }: ApprovalCardProps) {
+  const isSummary = proposed[0]?.kind === 'summary';
   const isPending = decision === 'pending';
   const isApproved = decision === 'approved';
   const isRejected = decision === 'rejected';
@@ -41,9 +42,9 @@ export function ApprovalCard({
       {/* Top Banner Header */}
       <div className="flex items-center justify-between gap-3 p-3.5 px-4.5 bg-surface-2">
         <div className="flex items-center gap-2.5">
-          <Icon name="tasks" size={18} className="text-gold" />
+          <Icon name={isSummary ? 'notes' : 'tasks'} size={18} className="text-gold" />
           <span className="text-body font-semibold">
-            Create {proposed.length} tasks
+            {isSummary ? 'Save summary' : `Create ${proposed.length} tasks`}
           </span>
         </div>
 
@@ -82,12 +83,15 @@ export function ApprovalCard({
               {p.title}
             </span>
 
-            <span className="text-muted text-caption">
-              Due: <span dir="auto" className="text-ink font-medium">{p.due}</span>
-            </span>
+            {!isSummary && (
+              <span className="text-muted text-caption">
+                Due: <span dir="auto" className="text-ink font-medium">{p.due}</span>
+              </span>
+            )}
 
             <span className="text-muted text-caption">
-              Source: <span className="font-mono">{p.src}</span>
+              {isSummary ? 'Note' : 'Source'}:{' '}
+              <span dir="auto" className={isSummary ? 'text-ink font-medium' : 'font-mono'}>{p.src}</span>
             </span>
           </div>
         ))}
@@ -131,7 +135,9 @@ export function ApprovalCard({
         <div className="flex items-center gap-2.5 p-3.5 px-4.5 border-t border-line text-caption animate-fade-up">
           <span className="flex-1 text-ink font-medium">
             {isApproved
-              ? `${proposed.length} tasks saved to Tasks.`
+              ? isSummary
+                ? 'Summary saved to the note.'
+                : `${proposed.length} tasks saved to Tasks.`
               : 'Rejected. Nothing was saved.'}
           </span>
           {onReplay && (

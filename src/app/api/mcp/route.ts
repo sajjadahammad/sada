@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SADA_MCP_TOOLS, executeMcpTool } from '@/lib/mcp/server';
-import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { getUserId } from '@/lib/auth';
+import { listNotes, listTasks } from '@/lib/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -81,12 +82,19 @@ export async function POST(req: NextRequest) {
       const { data: { user } } = await admin.auth.getUser(token);
       userId = user?.id || null;
     } else {
-      const authClient = await createClient();
-      const { data: { user } } = await authClient.auth.getUser();
-      userId = user?.id || null;
+      userId = await getUserId();
     }
   } catch {
-    // optional auth
+    userId = null;
+  }
+
+  // initialize / ping / tools/list are public metadata; anything touching data needs a user.
+  const requiresAuth = method === 'tools/call' || method === 'resources/read';
+  if (requiresAuth && !userId) {
+    return NextResponse.json(
+      { jsonrpc, id, error: { code: -32001, message: 'Unauthorized: send a Supabase access token as "Authorization: Bearer <token>"' } },
+      { status: 401 }
+    );
   }
 
   // 1. MCP Initialization
@@ -129,7 +137,7 @@ export async function POST(req: NextRequest) {
     const toolName = params.name as string;
     const toolArgs = (params.arguments || {}) as Record<string, unknown>;
 
-    if (!toolName) {
+    if (!toolName || typeof toolName !== 'string') {
       return NextResponse.json(
         {
           jsonrpc,
@@ -141,7 +149,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const toolOutput = await executeMcpTool(toolName, toolArgs, userId);
+      const toolOutput = await executeMcpTool(toolName, toolArgs, userId!);
       return NextResponse.json({
         jsonrpc,
         id,
@@ -199,58 +207,24 @@ export async function POST(req: NextRequest) {
   // 6. Read Resource
   if (method === 'resources/read') {
     const uri = params.uri as string;
-    const supabase = createAdminClient();
+    const readers: Record<string, () => Promise<unknown>> = {
+      'sada://notes': () => listNotes(userId!),
+      'sada://tasks': () => listTasks(userId!),
+    };
 
-    if (uri === 'sada://notes') {
+    if (typeof uri === 'string' && Object.hasOwn(readers, uri)) {
       try {
-        let q = supabase.from('notes').select('*').order('created_at', { ascending: false });
-        if (userId) q = q.or(`user_id.eq.${userId},user_id.is.null`);
-        const { data: notes } = await q;
+        const rows = await readers[uri]();
         return NextResponse.json({
           jsonrpc,
           id,
-          result: {
-            contents: [
-              {
-                uri,
-                mimeType: 'application/json',
-                text: JSON.stringify(notes || [], null, 2),
-              },
-            ],
-          },
+          result: { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(rows, null, 2) }] },
         });
-      } catch (err: unknown) {
+      } catch {
         return NextResponse.json({
           jsonrpc,
           id,
-          error: { code: -32000, message: 'Failed to read notes resource' },
-        });
-      }
-    }
-
-    if (uri === 'sada://tasks') {
-      try {
-        let q = supabase.from('tasks').select('*').order('created_at', { ascending: false });
-        if (userId) q = q.or(`user_id.eq.${userId},user_id.is.null`);
-        const { data: tasks } = await q;
-        return NextResponse.json({
-          jsonrpc,
-          id,
-          result: {
-            contents: [
-              {
-                uri,
-                mimeType: 'application/json',
-                text: JSON.stringify(tasks || [], null, 2),
-              },
-            ],
-          },
-        });
-      } catch (err: unknown) {
-        return NextResponse.json({
-          jsonrpc,
-          id,
-          error: { code: -32000, message: 'Failed to read tasks resource' },
+          error: { code: -32000, message: `Failed to read ${uri}` },
         });
       }
     }

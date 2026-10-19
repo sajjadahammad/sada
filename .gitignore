@@ -7,3 +7,4 @@ design
 *.mjs
 public/audio/*
 .serena
+*.tsbuildinfo

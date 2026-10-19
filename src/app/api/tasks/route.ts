@@ -1,165 +1,115 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
-import { store } from '@/lib/store';
+import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
+import { insertTasks, listTasks, NewTask, TASK_STATUSES } from '@/lib/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const asNewTask = (v: unknown): NewTask | null => {
+  const t = v as Partial<NewTask> | null;
+  if (typeof t?.title !== 'string' || !t.title.trim()) return null;
+  const opt = (x: unknown) => (typeof x === 'string' && x ? x : undefined);
+  return {
+    title: t.title,
+    due_date: opt(t.due_date),
+    source_note_id: opt(t.source_note_id),
+    source_excerpt: opt(t.source_excerpt),
+  };
+};
+
 export async function GET() {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id;
-
-    const supabase = createAdminClient();
-    let query = supabase.from('tasks').select('*').order('created_at', { ascending: false });
-
-    if (userId) {
-      query = query.or(`user_id.eq.${userId},user_id.is.null`);
-    }
-
-    let { data: dbTasks, error } = await query;
-
-    // Fallback: If current user has no tasks yet, load workspace tasks
-    if (!error && Array.isArray(dbTasks) && dbTasks.length === 0 && userId) {
-      const fallbackQuery = await supabase.from('tasks').select('*').order('created_at', { ascending: false });
-      if (!fallbackQuery.error && Array.isArray(fallbackQuery.data) && fallbackQuery.data.length > 0) {
-        dbTasks = fallbackQuery.data;
-      }
-    }
-
-    if (!error && Array.isArray(dbTasks)) {
-      return NextResponse.json({ tasks: dbTasks });
-    }
+    return NextResponse.json({ tasks: await listTasks(userId) });
   } catch (err) {
-    console.warn('Supabase tasks fetch warning:', err);
+    console.error('Tasks fetch error:', err);
+    return NextResponse.json({ error: 'Could not load tasks' }, { status: 500 });
   }
-
-  return NextResponse.json({ tasks: store.getTasks() });
 }
 
 export async function POST(req: NextRequest) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    const userId = user?.id || null;
+    const data = await req.json().catch(() => null);
 
-    const data = await req.json();
-    const supabase = createAdminClient();
-
-    if (Array.isArray(data.tasks)) {
-      const itemsToInsert = data.tasks.map(
-        (item: { title: string; due_date?: string; source_note_id?: string; source_excerpt?: string }) => ({
-          id: `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          user_id: userId,
-          title: item.title,
-          status: 'pending',
-          due_date: item.due_date || null,
-          source_note_id: item.source_note_id || null,
-          source_excerpt: item.source_excerpt || null,
-          created_at: new Date().toISOString(),
-        })
-      );
-
-      // Save to Supabase
-      try {
-        const { data: inserted, error } = await supabase
-          .from('tasks')
-          .insert(itemsToInsert)
-          .select();
-
-        if (!error && inserted) {
-          itemsToInsert.forEach((t: (typeof itemsToInsert)[number]) => store.addTask(t as unknown as Parameters<typeof store.addTask>[0]));
-          return NextResponse.json({ tasks: inserted });
-        }
-      } catch (dbErr) {
-        console.warn('Supabase batch task insert error:', dbErr);
-      }
-
-      const created = itemsToInsert.map((t: (typeof itemsToInsert)[number]) => store.addTask(t as unknown as Parameters<typeof store.addTask>[0]));
-      return NextResponse.json({ tasks: created });
+    if (Array.isArray(data?.tasks)) {
+      const items = data.tasks.slice(0, 50).map(asNewTask).filter((t: NewTask | null): t is NewTask => !!t);
+      return NextResponse.json({ tasks: await insertTasks(userId, items) });
     }
 
-    if (!data.title) {
-      return NextResponse.json({ error: 'Title is required' }, { status: 400 });
+    const item = asNewTask(data);
+    if (!item) return NextResponse.json({ error: 'Title is required' }, { status: 400 });
+
+    const [task] = await insertTasks(userId, [item]);
+    if (data.status && data.status !== 'pending' && (TASK_STATUSES as readonly string[]).includes(data.status)) {
+      await createAdminClient().from('tasks').update({ status: data.status }).eq('id', task.id).eq('user_id', userId);
+      task.status = data.status;
     }
-
-    const newTask = {
-      id: `task_${Date.now().toString(36)}`,
-      user_id: userId,
-      title: data.title,
-      status: data.status || 'pending',
-      due_date: data.due_date || null,
-      source_note_id: data.source_note_id || null,
-      source_excerpt: data.source_excerpt || null,
-      created_at: new Date().toISOString(),
-    };
-
-    try {
-      const { data: inserted, error } = await supabase
-        .from('tasks')
-        .insert(newTask)
-        .select()
-        .single();
-
-      if (!error && inserted) {
-        store.addTask(inserted);
-        return NextResponse.json({ task: inserted });
-      }
-    } catch (dbErr) {
-      console.warn('Supabase task insert error:', dbErr);
-    }
-
-    const task = store.addTask(newTask);
     return NextResponse.json({ task });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Task create error:', err);
+    return NextResponse.json({ error: 'Could not create the task' }, { status: 500 });
   }
 }
 
 export async function PATCH(req: NextRequest) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const { id, ...updates } = await req.json();
-    if (!id) {
-      return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
-    }
+    const body = await req.json().catch(() => null);
+    if (!isSafeId(body?.id)) return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
 
-    try {
-      const supabase = createAdminClient();
-      await supabase.from('tasks').update(updates).eq('id', id);
-    } catch (dbErr) {
-      console.warn('Supabase task update error:', dbErr);
+    const updates: Record<string, unknown> = {};
+    if (typeof body.title === 'string' && body.title.trim()) updates.title = body.title.trim().slice(0, 500);
+    if (typeof body.status === 'string' && (TASK_STATUSES as readonly string[]).includes(body.status)) {
+      updates.status = body.status;
     }
+    if (body.due_date === null || typeof body.due_date === 'string') {
+      updates.due_date = body.due_date ? body.due_date.slice(0, 100) : null;
+    }
+    if (Object.keys(updates).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
 
-    const updated = store.updateTask(id, updates);
-    return NextResponse.json({ task: updated || { id, ...updates } });
+    const { data, error } = await createAdminClient()
+      .from('tasks')
+      .update(updates)
+      .eq('id', body.id)
+      .eq('user_id', userId)
+      .select()
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+    return NextResponse.json({ task: data });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Task update error:', err);
+    return NextResponse.json({ error: 'Could not update the task' }, { status: 500 });
   }
 }
 
 export async function DELETE(req: NextRequest) {
+  const userId = await getUserId();
+  if (!userId) return unauthorized();
+
   try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get('id');
-    if (!id) {
-      return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
-    }
+    const id = new URL(req.url).searchParams.get('id');
+    if (!isSafeId(id)) return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
 
-    try {
-      const supabase = createAdminClient();
-      await supabase.from('tasks').delete().eq('id', id);
-    } catch (dbErr) {
-      console.warn('Supabase task delete error:', dbErr);
-    }
-
-    store.deleteTask(id);
+    const { data, error } = await createAdminClient()
+      .from('tasks')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select('id');
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     return NextResponse.json({ success: true, id });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Task delete error:', err);
+    return NextResponse.json({ error: 'Could not delete the task' }, { status: 500 });
   }
 }

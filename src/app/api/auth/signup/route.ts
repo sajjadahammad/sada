@@ -4,54 +4,41 @@ import { createAdminClient } from '@/lib/supabase/admin';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function POST(req: NextRequest) {
   try {
     const { email, password, name } = await req.json();
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
 
-    if (!email || !password) {
-      return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
+    if (!EMAIL_RE.test(cleanEmail) || typeof password !== 'string') {
+      return NextResponse.json({ error: 'A valid email and password are required' }, { status: 400 });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return NextResponse.json({ error: 'Password must be 8 to 128 characters' }, { status: 400 });
     }
 
+    // Auto-confirmed to avoid SMTP rate limits. Never touch an existing account here:
+    // this route is public, so updating a found user would let anyone reset their password.
     const admin = createAdminClient();
-
-    // 1. Check if user already exists
-    const { data: userList } = await admin.auth.admin.listUsers();
-    const existingUser = userList?.users?.find(
-      (u) => u.email?.toLowerCase() === email.trim().toLowerCase()
-    );
-
-    if (existingUser) {
-      // If user exists, ensure they are confirmed and update password if needed
-      await admin.auth.admin.updateUserById(existingUser.id, {
-        email_confirm: true,
-        password,
-      });
-      return NextResponse.json({
-        success: true,
-        user: existingUser,
-        message: 'Account confirmed successfully',
-      });
-    }
-
-    // 2. Create user with email_confirm: true directly bypassing SMTP rate limits
     const { data, error } = await admin.auth.admin.createUser({
-      email: email.trim(),
+      email: cleanEmail,
       password,
       email_confirm: true,
       user_metadata: {
-        full_name: name?.trim() || '',
+        full_name: typeof name === 'string' ? name.trim().slice(0, 100) : '',
       },
     });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      const exists = /already|registered|exists/i.test(error.message);
+      return NextResponse.json(
+        { error: exists ? 'An account with this email already exists. Please sign in.' : error.message },
+        { status: exists ? 409 : 400 }
+      );
     }
 
-    return NextResponse.json({
-      success: true,
-      user: data.user,
-      message: 'Account created and confirmed successfully',
-    });
+    return NextResponse.json({ success: true, user: { id: data.user.id, email: data.user.email } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Signup failed';
     return NextResponse.json({ error: message }, { status: 500 });

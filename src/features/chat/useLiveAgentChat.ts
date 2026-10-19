@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { mutate as mutateGlobal } from 'swr';
 import { AgentStepProps } from './AgentStep';
 import { ProposedTaskItem, ApprovalDecision } from '@/types/chat';
 import { PendingApproval } from '@/lib/types';
@@ -14,6 +15,8 @@ export interface ChatMessage {
   meta?: string;
   steps?: AgentStepProps[];
   citations?: Array<{ noteId: string; title: string }>;
+  /** Model reasoning trace; IFM requires it to be replayed with the assistant turn. */
+  reasoning?: string;
   approval?: {
     id: string;
     proposed: ProposedTaskItem[];
@@ -29,6 +32,25 @@ export interface UseLiveAgentChatOptions {
   onConversationCreated?: (id: string, title: string) => void;
 }
 
+type Citation = { noteId: string; title: string };
+type LiveApproval = { id: string; proposed: ProposedTaskItem[]; decision: ApprovalDecision };
+
+const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+const toLiveApproval = (a: PendingApproval): LiveApproval => ({
+  id: a.id,
+  decision: 'pending',
+  proposed:
+    a.actionType === 'save_summary'
+      ? [{ kind: 'summary', title: a.details.summary, due: '', src: a.details.noteTitle || a.details.noteId }]
+      : (a.details?.tasks ?? []).map((t, idx) => ({
+          title: t.title,
+          due: t.due_date ? `«${t.due_date}»` : 'Not specified',
+          src: t.source_note_id || 'Voice note',
+          delay: `${(0.1 * idx + 0.15).toFixed(2)}s`,
+        })),
+});
+
 export function useLiveAgentChat({
   conversationId,
   selectedNoteId,
@@ -41,18 +63,17 @@ export function useLiveAgentChat({
   const [isTyping, setIsTyping] = useState(false);
   const [streamingText, setStreamingText] = useState('');
   const [currentSteps, setCurrentSteps] = useState<AgentStepProps[]>([]);
-  const [currentCitations, setCurrentCitations] = useState<Array<{ noteId: string; title: string }>>([]);
-  const [currentApproval, setCurrentApproval] = useState<{
-    id: string;
-    proposed: ProposedTaskItem[];
-    decision: ApprovalDecision;
-  } | null>(null);
+  const [currentCitations, setCurrentCitations] = useState<Citation[]>([]);
+  const [currentApproval, setCurrentApproval] = useState<LiveApproval | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const selectedModel = useWorkspaceUIStore((s) => s.selectedModel);
   const activeModelOption = IFM_MODELS.find((m) => m.id === selectedModel);
 
   const messagesRef = useRef<ChatMessage[]>(messages);
   const justCreatedConvoIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -79,21 +100,14 @@ export function useLiveAgentChat({
           const data = await res.json();
           if (data?.messages && Array.isArray(data.messages) && isMounted) {
             setMessages(
-              data.messages.map((m: {
-                id: string;
-                role: 'user' | 'assistant';
-                content: string;
-                meta?: string;
-                steps?: AgentStepProps[];
-                citations?: Array<{ noteId: string; title: string }>;
-                approval?: { id: string; proposed: ProposedTaskItem[]; decision: ApprovalDecision };
-              }) => ({
+              data.messages.map((m: ChatMessage) => ({
                 id: m.id,
                 role: m.role,
                 content: m.content,
                 meta: m.meta || undefined,
                 steps: m.steps || undefined,
                 citations: m.citations || undefined,
+                reasoning: m.reasoning || undefined,
                 approval: m.approval || undefined,
               }))
             );
@@ -111,6 +125,7 @@ export function useLiveAgentChat({
   }, [conversationId]);
 
   const startNewChat = useCallback(() => {
+    abortRef.current?.abort();
     setMessages([]);
     setStreamingText('');
     setCurrentSteps([]);
@@ -118,17 +133,20 @@ export function useLiveAgentChat({
     setCurrentApproval(null);
     setIsThinking(false);
     setIsTyping(false);
+    setError(null);
   }, []);
 
   const sendMessage = useCallback(
     async (text: string, overrideConvoId?: string) => {
-      if (!text.trim()) return;
+      if (!text.trim() || busyRef.current) return;
+      busyRef.current = true;
 
+      const isFirstMessage = messagesRef.current.length === 0;
       const userMsg: ChatMessage = {
         id: `user_${Date.now()}`,
         role: 'user',
         content: text,
-        meta: `Message · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        meta: `Message · ${clock()}`,
       };
 
       setMessages((prev) => [...prev, userMsg]);
@@ -138,51 +156,49 @@ export function useLiveAgentChat({
       setCurrentSteps([]);
       setCurrentCitations([]);
       setCurrentApproval(null);
+      setError(null);
 
-      let effectiveConvoId = overrideConvoId || conversationId;
-      if (!effectiveConvoId) {
-        try {
-          const cRes = await fetch('/api/conversations', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: text.trim().slice(0, 40) }),
-          });
-          if (cRes.ok) {
-            const cData = await cRes.json();
-            if (cData?.conversation?.id) {
-              const newId: string = cData.conversation.id;
-              effectiveConvoId = newId;
-              justCreatedConvoIdRef.current = newId;
-              onConversationCreated?.(newId, text.trim().slice(0, 40));
-            }
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      // Persist user message to Supabase
-      if (effectiveConvoId) {
-        fetch(`/api/conversations/${effectiveConvoId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messageId: userMsg.id,
-            role: 'user',
-            content: text,
-            meta: userMsg.meta,
-          }),
-        }).catch(console.warn);
-
-        if (onTitleUpdate && messages.length === 0) {
-          onTitleUpdate(text.slice(0, 40));
-        }
-      }
+      const controller = new AbortController();
+      abortRef.current = controller;
 
       try {
+        let effectiveConvoId = overrideConvoId || conversationId;
+        if (!effectiveConvoId) {
+          try {
+            const cRes = await fetch('/api/conversations', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title: text.trim().slice(0, 40) }),
+            });
+            if (cRes.ok) {
+              const cData = await cRes.json();
+              if (cData?.conversation?.id) {
+                const newId: string = cData.conversation.id;
+                effectiveConvoId = newId;
+                justCreatedConvoIdRef.current = newId;
+                onConversationCreated?.(newId, text.trim().slice(0, 40));
+              }
+            }
+          } catch {
+            // chat still works without persistence
+          }
+        }
+
+        // Persist the user message
+        if (effectiveConvoId) {
+          fetch(`/api/conversations/${effectiveConvoId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: 'user', content: text, meta: userMsg.meta }),
+          }).catch(console.warn);
+
+          if (onTitleUpdate && isFirstMessage) onTitleUpdate(text.slice(0, 40));
+        }
+
         const history = [...messagesRef.current, userMsg].map((m) => ({
           role: m.role,
           content: m.content,
+          ...(m.role === 'assistant' ? { reasoning_content: m.reasoning ?? '' } : {}),
         }));
 
         const res = await fetch('/api/agent/chat', {
@@ -191,28 +207,77 @@ export function useLiveAgentChat({
           body: JSON.stringify({
             messages: history,
             selectedNoteId,
+            conversationId: effectiveConvoId,
             stream: true,
             model: selectedModel,
           }),
+          signal: controller.signal,
         });
 
-        if (!res.ok) {
-          throw new Error(`Chat error ${res.status}`);
-        }
-
-        if (!res.body) {
-          throw new Error('No response stream available');
+        if (!res.ok || !res.body) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error || `Chat error ${res.status}`);
         }
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
         let accumulatedText = '';
+        let reasoning = '';
+        let finished = false;
+        let capturedApproval: LiveApproval | null = null;
+        let finalCitations: Citation[] = [];
         const stepMap = new Map<string, AgentStepProps>();
-        let capturedApproval: PendingApproval | null = null;
-        let finalCitations: Array<{ noteId: string; title: string }> = [];
 
-        while (true) {
+        const handleEvent = (event: Record<string, unknown>) => {
+          switch (event.type) {
+            case 'step': {
+              setIsThinking(false);
+              setIsTyping(true);
+              const key = (event.id as string) || `step_${stepMap.size + 1}`;
+              const existing = stepMap.get(key);
+              const running = !!event.running;
+              const done = !!event.done;
+              stepMap.set(key, {
+                label: (event.label as string) || existing?.label || 'Processing',
+                detail: (event.detail as string) || existing?.detail || '',
+                running,
+                done,
+                waiting: !running && !done,
+                opacity: '1',
+              });
+              setCurrentSteps(Array.from(stepMap.values()));
+              break;
+            }
+            case 'text-delta': {
+              setIsThinking(false);
+              setIsTyping(false);
+              accumulatedText += (event.delta as string) || '';
+              setStreamingText(accumulatedText);
+              break;
+            }
+            case 'approval': {
+              capturedApproval = toLiveApproval(event.approval as PendingApproval);
+              setCurrentApproval(capturedApproval);
+              break;
+            }
+            case 'citations': {
+              finalCitations = (event.citations as Citation[]) || [];
+              setCurrentCitations(finalCitations);
+              break;
+            }
+            case 'finish': {
+              finished = true;
+              reasoning = (event.reasoning as string) || '';
+              if (!accumulatedText) accumulatedText = (event.fullText as string) || '';
+              break;
+            }
+            case 'error':
+              throw new Error((event.error as string) || 'The assistant ran into a problem.');
+          }
+        };
+
+        for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
 
@@ -225,87 +290,32 @@ export function useLiveAgentChat({
             const dataStr = line.slice(6).trim();
             if (!dataStr) continue;
 
+            let event: Record<string, unknown>;
             try {
-              const event = JSON.parse(dataStr);
-
-              if (event.type === 'step') {
-                setIsThinking(false);
-                setIsTyping(true);
-                const stepKey = (event.id as string) || (event.step?.callId as string) || `step_${stepMap.size + 1}`;
-                const existing = stepMap.get(stepKey);
-                const isRunning = event.running ?? (event.step?.state === 'running');
-                const isDone = event.done ?? (event.step?.state === 'done');
-                stepMap.set(stepKey, {
-                  label: (event.label as string) || (event.step?.label as string) || existing?.label || 'Processing',
-                  detail: (event.detail as string) || (event.step?.detail as string) || existing?.detail || '',
-                  running: isRunning,
-                  done: isDone,
-                  waiting: !isRunning && !isDone,
-                  opacity: '1',
-                });
-                setCurrentSteps(Array.from(stepMap.values()));
-              } else if (event.type === 'text-delta') {
-                setIsThinking(false);
-                setIsTyping(false);
-                const chunk = event.delta || event.text || event.textDelta || '';
-                if (chunk) {
-                  accumulatedText += chunk;
-                  setStreamingText(accumulatedText);
-                }
-              } else if (event.type === 'approval') {
-                capturedApproval = event.approval;
-                const tasksList = (capturedApproval?.details?.tasks || capturedApproval?.payload?.tasks || []) as Array<{
-                  title: string;
-                  due_date?: string;
-                  source_note_id?: string;
-                }>;
-                setCurrentApproval({
-                  id: capturedApproval?.id || `appr_${Date.now()}`,
-                  proposed: tasksList.map((t, idx) => ({
-                    title: t.title,
-                    due: t.due_date ? `«${t.due_date}»` : 'Not specified',
-                    src: t.source_note_id || 'Voice note',
-                    delay: `${(0.1 * idx + 0.15).toFixed(2)}s`,
-                  })),
-                  decision: 'pending',
-                });
-              } else if (event.type === 'citations') {
-                finalCitations = event.citations || [];
-                setCurrentCitations(finalCitations);
-              }
+              event = JSON.parse(dataStr);
             } catch {
-              // Ignore non-json lines
+              continue; // partial or non-JSON line
             }
+            handleEvent(event); // may throw on an 'error' event
           }
         }
 
-        setIsThinking(false);
-        setIsTyping(false);
+        // A stream that ends without `finish` was cut off; don't keep a half-finished turn.
+        if (!finished) throw new Error('The connection dropped before the answer finished. Please try again.');
+        if (!accumulatedText.trim() && !capturedApproval) {
+          throw new Error('The assistant did not produce an answer. Please try again.');
+        }
 
         const finalSteps = Array.from(stepMap.values());
         const assistantMsg: ChatMessage = {
           id: `asst_${Date.now()}`,
           role: 'assistant',
           content: accumulatedText,
-          meta: `Sada (${activeModelOption?.shortName || 'K2 Horizon'}) · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          meta: `Sada (${activeModelOption?.shortName || 'K2 Horizon'}) · ${clock()}`,
           steps: finalSteps.length > 0 ? finalSteps : undefined,
           citations: finalCitations.length > 0 ? finalCitations : undefined,
-          approval: capturedApproval
-            ? {
-                id: capturedApproval.id,
-                decision: 'pending',
-                proposed: (((capturedApproval.details?.tasks || capturedApproval.payload?.tasks) as Array<{
-                  title: string;
-                  due_date?: string;
-                  source_note_id?: string;
-                }>) || []).map((t, idx) => ({
-                  title: t.title,
-                  due: t.due_date ? `«${t.due_date}»` : 'Not specified',
-                  src: t.source_note_id || 'Voice note',
-                  delay: `${(0.1 * idx + 0.15).toFixed(2)}s`,
-                })),
-              }
-            : undefined,
+          reasoning: reasoning || undefined,
+          approval: capturedApproval ?? undefined,
         };
 
         setMessages((prev) => [...prev, assistantMsg]);
@@ -314,24 +324,31 @@ export function useLiveAgentChat({
         setCurrentCitations([]);
         setCurrentApproval(null);
 
-        // Persist assistant response to Supabase
+        // Persist the assistant response
         if (effectiveConvoId) {
           fetch(`/api/conversations/${effectiveConvoId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              messageId: assistantMsg.id,
               role: 'assistant',
-              content: accumulatedText,
+              content: accumulatedText || 'Task proposal',
               meta: assistantMsg.meta,
               steps: assistantMsg.steps,
               citations: assistantMsg.citations,
               approval: assistantMsg.approval,
+              reasoning: assistantMsg.reasoning,
             }),
           }).catch(console.warn);
         }
       } catch (err: unknown) {
+        if (controller.signal.aborted) return;
         console.error('Failed to send live agent chat message:', err);
+        setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+        setStreamingText('');
+        setCurrentSteps([]);
+        setCurrentApproval(null);
+      } finally {
+        busyRef.current = false;
         setIsThinking(false);
         setIsTyping(false);
       }
@@ -339,9 +356,8 @@ export function useLiveAgentChat({
     [selectedNoteId, conversationId, onTitleUpdate, onConversationCreated, selectedModel, activeModelOption]
   );
 
-  // Handle Approvals
-  const handleApprove = useCallback(
-    async (approvalId?: string) => {
+  const resolveApproval = useCallback(
+    async (decision: 'approved' | 'rejected', approvalId?: string) => {
       const targetId = approvalId || currentApproval?.id;
       if (!targetId) return;
 
@@ -349,52 +365,30 @@ export function useLiveAgentChat({
         const res = await fetch('/api/agent/approve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ approvalId: targetId, decision: 'approved' }),
+          body: JSON.stringify({ approvalId: targetId, decision }),
         });
-        if (res.ok) {
-          setCurrentApproval((prev) => (prev ? { ...prev, decision: 'approved' } : null));
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.approval?.id === targetId
-                ? { ...m, approval: { ...m.approval, decision: 'approved' } }
-                : m
-            )
-          );
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error || `Approval failed (${res.status})`);
+        }
+        setCurrentApproval((prev) => (prev?.id === targetId ? { ...prev, decision } : prev));
+        setMessages((prev) =>
+          prev.map((m) => (m.approval?.id === targetId ? { ...m, approval: { ...m.approval, decision } } : m))
+        );
+        // An approval can create tasks or change a note's summary; refresh whichever lists are cached.
+        if (decision === 'approved') {
+          mutateGlobal((key) => typeof key === 'string' && (key === '/api/tasks' || key.startsWith('/api/notes')));
         }
       } catch (err) {
-        console.error('Approval failed:', err);
+        console.error(`Approval ${decision} failed:`, err);
+        setError(err instanceof Error ? err.message : 'Could not save your decision. Please try again.');
       }
     },
     [currentApproval]
   );
 
-  const handleReject = useCallback(
-    async (approvalId?: string) => {
-      const targetId = approvalId || currentApproval?.id;
-      if (!targetId) return;
-
-      try {
-        const res = await fetch('/api/agent/approve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ approvalId: targetId, decision: 'rejected' }),
-        });
-        if (res.ok) {
-          setCurrentApproval((prev) => (prev ? { ...prev, decision: 'rejected' } : null));
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.approval?.id === targetId
-                ? { ...m, approval: { ...m.approval, decision: 'rejected' } }
-                : m
-            )
-          );
-        }
-      } catch (err) {
-        console.error('Reject failed:', err);
-      }
-    },
-    [currentApproval]
-  );
+  const handleApprove = useCallback((approvalId?: string) => resolveApproval('approved', approvalId), [resolveApproval]);
+  const handleReject = useCallback((approvalId?: string) => resolveApproval('rejected', approvalId), [resolveApproval]);
 
   // Auto-run query once if initialQuery passed from Dashboard or Note Detail
   const initialQueryTriggered = useRef(false);
@@ -415,6 +409,8 @@ export function useLiveAgentChat({
     currentSteps,
     currentCitations,
     currentApproval,
+    error,
+    clearError: () => setError(null),
     sendMessage,
     handleApprove,
     handleReject,
