@@ -299,10 +299,10 @@ export default function SettingsPage() {
             <div className="flex flex-col gap-3 pt-3">
               <div className="flex flex-col gap-0.5">
                 <span className="text-caption font-medium text-ink">
-                  Default IFM Reasoning LLM
+                  Default IFM Reasoning LLM (Live API)
                 </span>
                 <span className="text-micro text-muted">
-                  Select the MBZUAI foundation model used for chat reasoning, multi-step search, and action planning.
+                  Select the MBZUAI foundation model used for chat reasoning, multi-step search, and action planning. Served via <code>api.ifm.ai</code>.
                 </span>
               </div>
 

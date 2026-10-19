@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { IconRail } from '@/components/layout/IconRail';
 import { ConversationList } from '@/features/chat/ConversationList';
@@ -24,6 +24,8 @@ function ChatContent() {
   const [convoToDelete, setConvoToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isDeletingConvo, setIsDeletingConvo] = useState(false);
 
+  const hasInitializedRef = useRef(false);
+
   // SWR cached conversations
   const { conversations: rawConvos, mutate: mutateConversations } = useConversations();
 
@@ -40,17 +42,22 @@ function ChatContent() {
             id: c.id,
             title: c.title,
             meta,
-            active: false,
+            active: c.id === activeConvoId,
           };
         }
       );
 
       setConversations(mapped);
-      if (mapped.length > 0 && !initialQuery && !activeConvoId) {
-        setActiveConvoId(mapped[0].id);
+
+      // Only on initial cold load, optionally select the first conversation if no specific target
+      if (!hasInitializedRef.current) {
+        hasInitializedRef.current = true;
+        if (mapped.length > 0 && !initialQuery && !selectedNoteId && !activeConvoId) {
+          setActiveConvoId(mapped[0].id);
+        }
       }
     }
-  }, [rawConvos, initialQuery, activeConvoId]);
+  }, [rawConvos, initialQuery, selectedNoteId, activeConvoId]);
 
   const handleTitleUpdate = (newTitle: string) => {
     setConversations((prev) =>
@@ -62,7 +69,7 @@ function ChatContent() {
     setActiveConvoId(id);
     setConversations((prev) => [
       { id, title, meta: 'Just now', active: true, live: true },
-      ...prev.map((c) => ({ ...c, active: false })),
+      ...prev.map((c) => ({ ...c, active: c.id === id })),
     ]);
     mutateConversations();
   };
@@ -92,6 +99,12 @@ function ChatContent() {
   const handleNewChat = () => {
     setActiveConvoId('');
     startNewChat();
+    setConversations((prev) =>
+      prev.map((c) => ({
+        ...c,
+        active: false,
+      }))
+    );
   };
 
   const handleSelectConversation = (id: string) => {
@@ -154,7 +167,7 @@ function ChatContent() {
       />
 
       {/* Main Chat Flow Area */}
-      <main className="flex-1 basis-140 min-w-0 flex flex-col min-h-screen">
+      <main className="flex-1 basis-140 min-w-0 flex flex-col min-h-screen md:h-screen md:max-h-screen md:overflow-hidden">
         <ChatHeader
           title={activeConvo?.title || 'Chat with Sada'}
           onNewChat={handleNewChat}

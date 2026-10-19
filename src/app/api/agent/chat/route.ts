@@ -73,9 +73,11 @@ export async function POST(req: NextRequest) {
   try {
     const json = await req.json();
     const { messages, selectedNoteId, stream = true, model: requestedModel } = json;
+    const requested = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+    // api.ifm.ai hosted endpoint currently serves K2 Horizon 375B & Jais-3 MoVA 36B
     const activeModel =
-      typeof requestedModel === 'string' && requestedModel.trim()
-        ? requestedModel.trim()
+      requested === 'IFM/Jais-3-MoVA-36B-A4B'
+        ? 'IFM/Jais-3-MoVA-36B-A4B'
         : K2_CHAT_MODEL;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {

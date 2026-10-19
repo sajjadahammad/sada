@@ -52,6 +52,8 @@ export function useLiveAgentChat({
   const activeModelOption = IFM_MODELS.find((m) => m.id === selectedModel);
 
   const messagesRef = useRef<ChatMessage[]>(messages);
+  const justCreatedConvoIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
@@ -60,6 +62,12 @@ export function useLiveAgentChat({
   useEffect(() => {
     if (!conversationId) {
       setMessages([]);
+      return;
+    }
+
+    // Skip reload if this conversation was just initialized during an active message send
+    if (justCreatedConvoIdRef.current === conversationId) {
+      justCreatedConvoIdRef.current = null;
       return;
     }
 
@@ -144,6 +152,7 @@ export function useLiveAgentChat({
             if (cData?.conversation?.id) {
               const newId: string = cData.conversation.id;
               effectiveConvoId = newId;
+              justCreatedConvoIdRef.current = newId;
               onConversationCreated?.(newId, text.trim().slice(0, 40));
             }
           }

@@ -132,7 +132,7 @@ function ConversationDetailContent() {
         className="hidden lg:flex"
       />
 
-      <main className="flex-1 basis-140 min-w-0 flex flex-col min-h-screen">
+      <main className="flex-1 basis-140 min-w-0 flex flex-col min-h-screen md:h-screen md:max-h-screen md:overflow-hidden">
         <ChatHeader
           title={currentConvo?.title || 'Chat with Sada'}
           onNewChat={handleNewChat}
