@@ -74,9 +74,17 @@ export async function POST(req: NextRequest) {
 
   let userId: string | null = null;
   try {
-    const authClient = await createClient();
-    const { data: { user } } = await authClient.auth.getUser();
-    userId = user?.id || null;
+    const authHeader = req.headers.get('authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      const admin = createAdminClient();
+      const { data: { user } } = await admin.auth.getUser(token);
+      userId = user?.id || null;
+    } else {
+      const authClient = await createClient();
+      const { data: { user } } = await authClient.auth.getUser();
+      userId = user?.id || null;
+    }
   } catch {
     // optional auth
   }

@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "mcp": "tsx bin/mcp-server.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^1.1.0",
@@ -34,6 +35,7 @@
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.2"
   }
 }
