@@ -61,7 +61,7 @@ export async function POST(req: NextRequest, context: Ctx) {
 
   try {
     const body = await req.json().catch(() => null);
-    const { role, content, meta, steps, citations, approval, reasoning } = body ?? {};
+    const { role, content, meta, steps, citations, approval, reasoning, model } = body ?? {};
 
     if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' || !content.trim()) {
       return NextResponse.json({ error: 'A user/assistant role and non-empty content are required' }, { status: 400 });
@@ -84,22 +84,25 @@ export async function POST(req: NextRequest, context: Ctx) {
     }
 
     // Server-generated id: client ids (user_<ms>) collide across users on the shared primary key.
-    const { data: inserted, error } = await db
-      .from('chat_messages')
-      .insert({
-        id: newId('msg'),
-        conversation_id: id,
-        role,
-        content: content.slice(0, 50_000),
-        meta: typeof meta === 'string' ? meta.slice(0, 200) : null,
-        steps: Array.isArray(steps) ? steps : null,
-        citations: Array.isArray(citations) ? citations : null,
-        approval: approval && typeof approval === 'object' ? approval : null,
-        reasoning: typeof reasoning === 'string' ? reasoning.slice(0, 50_000) : null,
-        created_at: now,
-      })
-      .select()
-      .single();
+    const row = {
+      id: newId('msg'),
+      conversation_id: id,
+      role,
+      content: content.slice(0, 50_000),
+      meta: typeof meta === 'string' ? meta.slice(0, 200) : null,
+      steps: Array.isArray(steps) ? steps : null,
+      citations: Array.isArray(citations) ? citations : null,
+      approval: approval && typeof approval === 'object' ? approval : null,
+      reasoning: typeof reasoning === 'string' ? reasoning.slice(0, 50_000) : null,
+      model: typeof model === 'string' ? model.slice(0, 100) : null,
+      created_at: now,
+    };
+    let { data: inserted, error } = await db.from('chat_messages').insert(row).select().single();
+    if (error && (error.code === 'PGRST204' || error.code === '42703') && /model/.test(error.message)) {
+      // schema.sql not re-run yet (no `model` column): save the message anyway rather than lose it.
+      const { model: _unsaved, ...withoutModel } = row;
+      ({ data: inserted, error } = await db.from('chat_messages').insert(withoutModel).select().single());
+    }
     if (error) throw new Error(error.message);
 
     await db.from('conversations').update({ updated_at: now }).eq('id', id).eq('user_id', userId);

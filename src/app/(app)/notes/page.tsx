@@ -11,7 +11,7 @@ import { WaitingOnYouCard } from '@/features/notes/WaitingOnYouCard';
 import { AskSuggestionsCard } from '@/features/notes/AskSuggestionsCard';
 import { NoteItem } from '@/types/note';
 import { WaitingTask } from '@/types/task';
-import { useNotes, useTasks } from '@/lib/swr';
+import { useFolders, useMoveNote, useNotes, useTasks } from '@/lib/swr';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useWorkspaceUIStore } from '@/lib/client-store';
 
@@ -34,6 +34,8 @@ export default function NotesPage() {
   // SWR cached workspace notes and tasks
   const { notes, isLoading: isNotesLoading, mutate: mutateNotes } = useNotes();
   const { tasks, isLoading: isTasksLoading, mutate: mutateTasks } = useTasks();
+  const { folders } = useFolders();
+  const moveNote = useMoveNote();
 
   const [noteToDelete, setNoteToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isDeletingNote, setIsDeletingNote] = useState(false);
@@ -275,6 +277,8 @@ export default function NotesPage() {
             <NoteList
               initialNotes={filteredNotes}
               onDeleteNote={(id, title) => setNoteToDelete({ id, title })}
+              folders={folders.map((f) => f.name)}
+              onMoveNote={(id, folder) => moveNote(id, folder).catch((err) => console.error('Move failed:', err))}
               className="h-full flex flex-col"
             />
 

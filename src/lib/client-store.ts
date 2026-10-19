@@ -79,24 +79,16 @@ export interface WorkspaceUIState {
   setSelectedFolder: (folder: string | null) => void;
   setSelectedTag: (tag: string | null) => void;
   setSelectedModel: (model: string) => void;
+  /** Apply the saved model choice. Runs after mount so server and client render the same first paint. */
+  hydrateSelectedModel: () => void;
   clearFilters: () => void;
 }
-
-const getInitialModel = () => {
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem('sada_selected_model');
-      if (saved) return saved;
-    } catch {}
-  }
-  return DEFAULT_IFM_MODEL;
-};
 
 export const useWorkspaceUIStore = create<WorkspaceUIState>((set) => ({
   searchQuery: '',
   selectedFolder: null,
   selectedTag: null,
-  selectedModel: getInitialModel(),
+  selectedModel: DEFAULT_IFM_MODEL,
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setSelectedFolder: (selectedFolder) =>
@@ -112,6 +104,12 @@ export const useWorkspaceUIStore = create<WorkspaceUIState>((set) => ({
       localStorage.setItem('sada_selected_model', selectedModel);
     } catch {}
     set({ selectedModel });
+  },
+  hydrateSelectedModel: () => {
+    try {
+      const saved = localStorage.getItem('sada_selected_model');
+      if (saved) set({ selectedModel: saved });
+    } catch {}
   },
   clearFilters: () => set({ searchQuery: '', selectedFolder: null, selectedTag: null }),
 }));

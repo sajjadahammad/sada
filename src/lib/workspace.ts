@@ -137,3 +137,105 @@ export async function notesByIds(userId: string, ids: string[]): Promise<Array<{
   const { data } = await createAdminClient().from('notes').select('id, title').eq('user_id', userId).in('id', ids);
   return (data ?? []).map((n: { id: string; title: string }) => ({ noteId: n.id, title: n.title }));
 }
+
+// ---------------------------------------------------------------------------
+// Folders. A note belongs to a folder through notes.folder (text); the folders table only exists so a
+// folder can be created empty. The list shown to the user is the union of both.
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_FOLDER = 'General';
+export const FOLDERS_TABLE_MISSING = 'The folders table is missing. Re-run supabase/schema.sql in the Supabase SQL editor.';
+
+export interface FolderRow {
+  name: string;
+  count: number;
+}
+
+export class FolderError extends Error {
+  constructor(message: string, public status: 400 | 404 | 409 | 503) {
+    super(message);
+  }
+}
+
+/** Trim, collapse whitespace and strip control characters; null when empty or too long. */
+export function cleanFolderName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return name.length >= 1 && name.length <= 60 ? name : null;
+}
+
+const isMissingTable = (error: { code?: string; message?: string }) =>
+  error.code === 'PGRST205' || error.code === '42P01' || /schema cache|does not exist/i.test(error.message ?? '');
+
+export async function listFolders(userId: string): Promise<FolderRow[]> {
+  const db = createAdminClient();
+  const [notes, saved] = await Promise.all([
+    db.from('notes').select('folder').eq('user_id', userId),
+    db.from('folders').select('name').eq('user_id', userId),
+  ]);
+  if (notes.error) throw new Error(notes.error.message);
+  // A missing folders table only means no empty folders yet; the notes-derived list still works.
+  if (saved.error && !isMissingTable(saved.error)) throw new Error(saved.error.message);
+
+  const counts = new Map<string, number>();
+  for (const n of notes.data ?? []) {
+    const name = (n.folder as string | null) || DEFAULT_FOLDER;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  for (const f of saved.data ?? []) if (!counts.has(f.name)) counts.set(f.name, 0);
+
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export async function createFolder(userId: string, rawName: unknown): Promise<FolderRow> {
+  const name = cleanFolderName(rawName);
+  if (!name) throw new FolderError('Folder name must be 1 to 60 characters.', 400);
+  if ((await listFolders(userId)).some((f) => sameName(f.name, name))) {
+    throw new FolderError(`A folder named "${name}" already exists.`, 409);
+  }
+
+  const { error } = await createAdminClient().from('folders').insert({ id: newId('fld'), user_id: userId, name });
+  if (error) {
+    if (isMissingTable(error)) throw new FolderError(FOLDERS_TABLE_MISSING, 503);
+    if (error.code === '23505') throw new FolderError(`A folder named "${name}" already exists.`, 409);
+    throw new Error(error.message);
+  }
+  return { name, count: 0 };
+}
+
+export async function renameFolder(userId: string, from: unknown, rawTo: unknown): Promise<FolderRow> {
+  const to = cleanFolderName(rawTo);
+  if (typeof from !== 'string' || !from) throw new FolderError('Folder name is required.', 400);
+  if (!to) throw new FolderError('Folder name must be 1 to 60 characters.', 400);
+  if (from === DEFAULT_FOLDER) throw new FolderError(`"${DEFAULT_FOLDER}" is the default folder and cannot be renamed.`, 400);
+
+  const existing = await listFolders(userId);
+  const current = existing.find((f) => f.name === from);
+  if (!current) throw new FolderError('Folder not found.', 404);
+  if (existing.some((f) => f.name !== from && sameName(f.name, to))) {
+    throw new FolderError(`A folder named "${to}" already exists.`, 409);
+  }
+
+  const db = createAdminClient();
+  const moved = await db.from('notes').update({ folder: to }).eq('user_id', userId).eq('folder', from);
+  if (moved.error) throw new Error(moved.error.message);
+  const renamed = await db.from('folders').update({ name: to }).eq('user_id', userId).eq('name', from);
+  if (renamed.error && !isMissingTable(renamed.error)) throw new Error(renamed.error.message);
+  return { name: to, count: current.count };
+}
+
+/** Deleting a folder never deletes notes: they move to the default folder. */
+export async function deleteFolder(userId: string, name: unknown): Promise<void> {
+  if (typeof name !== 'string' || !name) throw new FolderError('Folder name is required.', 400);
+  if (name === DEFAULT_FOLDER) throw new FolderError(`"${DEFAULT_FOLDER}" is the default folder and cannot be deleted.`, 400);
+  if (!(await listFolders(userId)).some((f) => f.name === name)) throw new FolderError('Folder not found.', 404);
+
+  const db = createAdminClient();
+  const moved = await db.from('notes').update({ folder: DEFAULT_FOLDER }).eq('user_id', userId).eq('folder', name);
+  if (moved.error) throw new Error(moved.error.message);
+  const removed = await db.from('folders').delete().eq('user_id', userId).eq('name', name);
+  if (removed.error && !isMissingTable(removed.error)) throw new Error(removed.error.message);
+}

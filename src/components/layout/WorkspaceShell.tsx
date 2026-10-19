@@ -7,7 +7,6 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { Icon } from '@/components/icons/Icon';
 import { useUser } from '@/lib/supabase/useUser';
 import { useNotes, useTasks } from '@/lib/swr';
-import { FolderItem } from '@/types/note';
 
 export interface WorkspaceShellProps {
   currentRoute?: 'notes' | 'tasks' | 'settings' | 'chat';
@@ -26,19 +25,6 @@ export function WorkspaceShell({
   const [showUserMenu, setShowUserMenu] = useState(false);
   const { notes } = useNotes();
   const { rawTasks } = useTasks();
-
-  // Compute dynamic folders from real user notes
-  const dynamicFolders = useMemo<FolderItem[]>(() => {
-    const counts: Record<string, number> = {};
-    notes.forEach((n) => {
-      const f = n.folder || 'Recent Recordings';
-      counts[f] = (counts[f] || 0) + 1;
-    });
-    return Object.entries(counts).map(([name, count]) => ({
-      name,
-      count,
-    }));
-  }, [notes]);
 
   // Compute dynamic tags from real user notes
   const dynamicTags = useMemo<string[]>(() => {
@@ -70,7 +56,6 @@ export function WorkspaceShell({
       {/* Persistent Left Sidebar across all workspace views */}
       <AppSidebar
         currentRoute={currentRoute}
-        folders={dynamicFolders}
         tags={dynamicTags}
         tasksCount={pendingCount}
         totalDurationSeconds={totalDuration}

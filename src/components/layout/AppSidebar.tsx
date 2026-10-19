@@ -5,14 +5,12 @@ import Link from 'next/link';
 import { LogoMark } from '@/components/brand/LogoMark';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { Icon } from '@/components/icons/Icon';
-import { FolderItem } from '@/types/note';
 import { FolderList } from '@/features/notes/FolderList';
 import { TagList } from '@/features/notes/TagList';
 import { UsageMeter } from '@/features/notes/UsageMeter';
 
 export interface AppSidebarProps {
   currentRoute?: 'notes' | 'chat' | 'tasks' | 'settings';
-  folders?: FolderItem[];
   tags?: string[];
   tasksCount?: number;
   totalDurationSeconds?: number;
@@ -21,7 +19,6 @@ export interface AppSidebarProps {
 
 export function AppSidebar({
   currentRoute = 'notes',
-  folders = [],
   tags = [],
   tasksCount = 0,
   totalDurationSeconds = 0,
@@ -79,7 +76,7 @@ export function AppSidebar({
       </nav>
 
       {/* Dynamic Real Folders List */}
-      {folders.length > 0 && <FolderList folders={folders} />}
+      <FolderList />
 
       {/* Dynamic Real Tags List */}
       {tags.length > 0 && <TagList tags={tags} />}

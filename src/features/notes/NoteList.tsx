@@ -9,10 +9,12 @@ import { Icon } from '@/components/icons/Icon';
 export interface NoteListProps {
   initialNotes: NoteItem[];
   onDeleteNote?: (id: string, title: string) => void;
+  folders?: string[];
+  onMoveNote?: (id: string, folder: string) => void;
   className?: string;
 }
 
-export function NoteList({ initialNotes, onDeleteNote, className = '' }: NoteListProps) {
+export function NoteList({ initialNotes, onDeleteNote, folders, onMoveNote, className = '' }: NoteListProps) {
   const [filter, setFilter] = useState<NoteFilterOption>('All');
   const [displayCount, setDisplayCount] = useState<number>(6);
 
@@ -58,6 +60,8 @@ export function NoteList({ initialNotes, onDeleteNote, className = '' }: NoteLis
               note={note}
               index={index}
               onDelete={onDeleteNote}
+              folders={folders}
+              onMove={onMoveNote}
             />
           ))}
         </div>

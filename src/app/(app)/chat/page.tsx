@@ -9,7 +9,8 @@ import { UserMessage } from '@/features/chat/UserMessage';
 import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
 import { ChatError } from '@/features/chat/ChatError';
-import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
+import { useLiveAgentChat, useRunningChats } from '@/features/chat/useLiveAgentChat';
+import { forgetChat } from '@/features/chat/chat-store';
 import { ConversationItem } from '@/types/chat';
 import { Icon } from '@/components/icons/Icon';
 import { useConversations } from '@/lib/swr';
@@ -86,6 +87,8 @@ function ChatContent() {
     currentApproval,
     error,
     clearError,
+    isBusy,
+    stop,
     sendMessage,
     handleApprove,
     handleReject,
@@ -97,6 +100,8 @@ function ChatContent() {
     onConversationCreated: handleConversationCreated,
   });
 
+  // Conversations answering in the background get a live dot; switching away never stops them.
+  const running = useRunningChats();
   const activeConvo = conversations.find((c) => c.id === activeConvoId);
 
   const handleNewChat = () => {
@@ -138,6 +143,7 @@ function ChatContent() {
         method: 'DELETE',
       });
       if (res.ok) {
+        forgetChat(convoToDelete.id);
         if (activeConvoId === convoToDelete.id) {
           handleNewChat();
         }
@@ -161,7 +167,7 @@ function ChatContent() {
 
       {/* 280px Real Conversation List */}
       <ConversationList
-        conversations={conversations}
+        conversations={conversations.map((c) => ({ ...c, live: running.includes(c.id) }))}
         activeId={activeConvoId}
         onSelect={handleSelectConversation}
         onNewChat={handleNewChat}
@@ -260,7 +266,7 @@ function ChatContent() {
         {/* Floating Chat Composer */}
         <div className="p-7 px-6 sm:px-9 pt-0">
           <div className="w-full max-w-215 mx-auto">
-            <Composer onSend={handleComposerSend} isLoading={isThinking || isTyping} />
+            <Composer onSend={handleComposerSend} isLoading={isBusy} onStop={stop} />
           </div>
         </div>
       </main>

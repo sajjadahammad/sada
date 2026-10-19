@@ -1,18 +1,57 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { mutate } from 'swr';
+import useSWRMutation from 'swr/mutation';
 import { KhatamStar } from '@/components/brand/KhatamStar';
 import { Icon } from '@/components/icons/Icon';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
 import { createClient } from '@/lib/supabase/client';
 
+type Credentials = { email: string; password: string };
+
 export interface SignInFormProps {
   lang?: SupportedLanguage;
   onSuccess?: () => void;
   className?: string;
+}
+
+// Must match the password of this user in Supabase Auth (verified working); change both together.
+const DEMO_ACCOUNT = { email: 'demo@sada.studio', password: 'Password123!' };
+
+/** Turn a Supabase auth error into something a person can act on. */
+function describeSignInError(
+  err: { code?: string; status?: number; message?: string },
+  lang: SupportedLanguage,
+  isDemo: boolean
+): string {
+  const ar = lang === 'ar';
+  const code = err.code ?? '';
+  const msg = err.message ?? '';
+
+  if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) {
+    if (isDemo) {
+      return ar
+        ? 'لم يعمل الدخول بحساب العرض، ربما تم تغيير كلمة المرور. سجّل الدخول بحسابك أو أنشئ حساباً جديداً.'
+        : "The demo account's password didn't work. It may have been changed. Sign in with your own account or create one.";
+    }
+    return ar
+      ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة. حاول مرة أخرى.'
+      : 'Incorrect email or password. Please try again.';
+  }
+  if (code === 'email_not_confirmed' || /email not confirmed/i.test(msg)) {
+    return ar ? 'لم يتم تأكيد بريدك الإلكتروني بعد.' : 'Your email address has not been confirmed yet.';
+  }
+  if (err.status === 429 || /rate limit|too many/i.test(code + msg)) {
+    return ar ? 'محاولات كثيرة. انتظر دقيقة ثم حاول مجدداً.' : 'Too many attempts. Please wait a minute and try again.';
+  }
+  if (/failed to fetch|network/i.test(msg)) {
+    return ar ? 'تعذّر الاتصال. تحقق من الإنترنت وحاول مجدداً.' : 'Could not reach the server. Check your connection and try again.';
+  }
+  return ar ? 'تعذّر تسجيل الدخول. حاول مرة أخرى.' : 'Sign in failed. Please try again.';
 }
 
 export function SignInForm({
@@ -22,77 +61,54 @@ export function SignInForm({
 }: SignInFormProps) {
   const router = useRouter();
   const s = getI18n(lang);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showDemoToast, setShowDemoToast] = useState(true);
 
-  const handleUseDemoAccount = async (autoSubmit: boolean = false) => {
-    setEmail('demo@sada.studio');
-    setPassword('demo123456');
-
-    if (autoSubmit) {
-      setLoading(true);
-      setErrorMsg(null);
-      try {
-        const supabase = createClient();
-        const { error } = await supabase.auth.signInWithPassword({
-          email: 'demo@sada.studio',
-          password: 'demo123456',
-        });
-
-        if (error) {
-          setErrorMsg(error.message);
-          setLoading(false);
-          return;
-        }
-
-        if (onSuccess) {
-          onSuccess();
-        } else {
-          router.push('/notes');
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Sign in failed';
-        setErrorMsg(msg);
-      } finally {
-        setLoading(false);
-      }
+  // Sign-in is a mutation, not a cached read: useSWRMutation gives us trigger() and an in-flight flag.
+  const { trigger: signInRequest, isMutating: loading } = useSWRMutation(
+    'supabase/sign-in',
+    async (_key: string, { arg }: { arg: Credentials }) => {
+      const { error } = await createClient().auth.signInWithPassword(arg);
+      if (error) throw error;
     }
-  };
+  );
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const signIn = async (credentials: Credentials, isDemo = false) => {
     if (loading) return;
-    setLoading(true);
     setErrorMsg(null);
 
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
+      await signInRequest(credentials);
 
-      if (error) {
-        setErrorMsg(error.message);
-        setLoading(false);
-        return;
-      }
+      // Drop everything SWR cached for the previous session so another account never sees stale notes/tasks.
+      await mutate(() => true, undefined, { revalidate: false });
 
-      if (onSuccess) {
-        onSuccess();
-      } else {
-        router.push('/notes');
-      }
+      if (onSuccess) onSuccess();
+      else router.push('/notes');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sign in failed';
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
+      const e = err as { code?: string; status?: number; message?: string };
+      setErrorMsg(describeSignInError(e ?? {}, lang, isDemo));
+      // A wrong password is retried from scratch: clear it and put the cursor back in the field.
+      setPassword('');
+      passwordRef.current?.focus();
     }
+  };
+
+  const handleUseDemoAccount = (autoSubmit: boolean = false) => {
+    setEmail(DEMO_ACCOUNT.email);
+    setPassword(DEMO_ACCOUNT.password);
+    setErrorMsg(null);
+    if (autoSubmit) signIn(DEMO_ACCOUNT, true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const isDemo = email.trim().toLowerCase() === DEMO_ACCOUNT.email;
+    signIn({ email: email.trim(), password }, isDemo);
   };
 
   return (
@@ -153,10 +169,14 @@ export function SignInForm({
           </div>
           <div className="flex items-center h-12.5 pe-1.5 ps-4 rounded-input border border-line bg-surface focus-within:border-accent transition-colors">
             <input
+              ref={passwordRef}
               type={showPw ? 'text' : 'password'}
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (errorMsg) setErrorMsg(null);
+              }}
               dir="ltr"
               className="flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none"
             />
@@ -171,7 +191,10 @@ export function SignInForm({
         </label>
 
         {errorMsg && (
-          <div className="p-3 px-4 rounded-xl bg-red-soft text-red text-caption font-medium animate-fade-up">
+          <div
+            role="alert"
+            className="p-3 px-4 rounded-xl bg-red-soft text-red text-caption font-medium animate-fade-up"
+          >
             {errorMsg}
           </div>
         )}
@@ -249,11 +272,11 @@ export function SignInForm({
           <div className="p-2.5 rounded-xl bg-surface-2/80 border border-line text-[12px] flex flex-col gap-1 font-mono">
             <div className="flex items-center justify-between text-muted">
               <span>Email:</span>
-              <span className="font-semibold text-ink select-all">demo@sada.studio</span>
+              <span className="font-semibold text-ink select-all">{DEMO_ACCOUNT.email}</span>
             </div>
             <div className="flex items-center justify-between text-muted">
               <span>Password:</span>
-              <span className="font-semibold text-ink select-all">demo123456</span>
+              <span className="font-semibold text-ink select-all">{DEMO_ACCOUNT.password}</span>
             </div>
           </div>
 

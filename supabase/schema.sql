@@ -87,6 +87,8 @@ create table if not exists public.chat_messages (
 
 -- Model reasoning trace; IFM requires assistant turns to be replayed with it verbatim.
 alter table public.chat_messages add column if not exists reasoning text;
+-- Which model produced an assistant message (reasoning is tied to the model that wrote it).
+alter table public.chat_messages add column if not exists model text;
 
 alter table public.conversations enable row level security;
 drop policy if exists "Allow all access to conversations" on public.conversations;
@@ -102,6 +104,20 @@ create policy "chat_messages_owner_all" on public.chat_messages for all
   using (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()))
   with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = auth.uid()));
 create index if not exists chat_messages_convo_created_idx on public.chat_messages (conversation_id, created_at);
+
+-- 3b. Folders. A note's folder is the text in notes.folder; this table lets a folder exist before it has notes.
+create table if not exists public.folders (
+  id text primary key,
+  user_id uuid not null references auth.users on delete cascade,
+  name text not null,
+  created_at timestamptz default now()
+);
+create unique index if not exists folders_user_name_idx on public.folders (user_id, lower(name));
+
+alter table public.folders enable row level security;
+drop policy if exists "folders_owner_all" on public.folders;
+create policy "folders_owner_all" on public.folders for all
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- 4b. Agent approvals (human-in-the-loop). Written only by the server (service role).
 create table if not exists public.approvals (

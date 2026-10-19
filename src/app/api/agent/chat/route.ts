@@ -36,6 +36,16 @@ function rateLimited(userId: string): boolean {
   return false;
 }
 
+// Parallel chats are allowed, but each one holds an upstream IFM stream open, so cap them per user.
+// ponytail: per-instance counter, same ceiling as the rate limiter above.
+const MAX_ACTIVE_RUNS = 3;
+const activeRuns = new Map<string, number>();
+const releaseRun = (userId: string) => {
+  const n = (activeRuns.get(userId) ?? 1) - 1;
+  if (n <= 0) activeRuns.delete(userId);
+  else activeRuns.set(userId, n);
+};
+
 function getToolLabels(
   toolName: string,
   args: Record<string, unknown>,
@@ -254,19 +264,31 @@ export async function POST(req: NextRequest) {
       abortSignal: req.signal,
     };
 
+    if ((activeRuns.get(userId) ?? 0) >= MAX_ACTIVE_RUNS) {
+      return NextResponse.json(
+        { error: `Up to ${MAX_ACTIVE_RUNS} chats can answer at once. Wait for one to finish, then try again.` },
+        { status: 429 }
+      );
+    }
+    activeRuns.set(userId, (activeRuns.get(userId) ?? 0) + 1);
+
     // Non-streaming JSON response
     if (!stream) {
-      const result = await generateText(common);
-      const toolCalls = recordToolCalls(result.steps);
-      return NextResponse.json({
-        text: result.text,
-        toolCalls,
-        approvals: createdApprovals,
-        citations: await buildCitations(userId, result.text, toolCalls),
-        reasoning: await ifm.finalReasoning(),
-        finishReason: result.finishReason,
-        stepCount: result.steps.length,
-      });
+      try {
+        const result = await generateText(common);
+        const toolCalls = recordToolCalls(result.steps);
+        return NextResponse.json({
+          text: result.text,
+          toolCalls,
+          approvals: createdApprovals,
+          citations: await buildCitations(userId, result.text, toolCalls),
+          reasoning: await ifm.finalReasoning(),
+          finishReason: result.finishReason,
+          stepCount: result.steps.length,
+        });
+      } finally {
+        releaseRun(userId);
+      }
     }
 
     // Default: Server-Sent Events. Events: step, text-delta, approval, citations, finish, error.
@@ -340,6 +362,7 @@ export async function POST(req: NextRequest) {
             emit({ type: 'error', error: describeError(streamErr) });
           }
         } finally {
+          releaseRun(userId);
           close();
         }
       },

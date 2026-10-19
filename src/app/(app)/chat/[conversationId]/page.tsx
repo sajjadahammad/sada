@@ -9,7 +9,7 @@ import { UserMessage } from '@/features/chat/UserMessage';
 import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
 import { ChatError } from '@/features/chat/ChatError';
-import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
+import { useLiveAgentChat, useRunningChats } from '@/features/chat/useLiveAgentChat';
 import { ConversationItem } from '@/types/chat';
 import { Icon } from '@/components/icons/Icon';
 
@@ -78,6 +78,8 @@ function ConversationDetailContent() {
     currentApproval,
     error,
     clearError,
+    isBusy,
+    stop,
     sendMessage,
     handleApprove,
     handleReject,
@@ -88,6 +90,7 @@ function ConversationDetailContent() {
     onTitleUpdate: handleTitleUpdate,
   });
 
+  const running = useRunningChats();
   const currentConvo = conversations.find((c) => c.id === conversationId);
 
   const handleNewChat = async () => {
@@ -128,7 +131,7 @@ function ConversationDetailContent() {
       <IconRail currentRoute="chat" className="hidden md:flex" />
 
       <ConversationList
-        conversations={conversations}
+        conversations={conversations.map((c) => ({ ...c, live: running.includes(c.id) }))}
         activeId={conversationId}
         onSelect={handleSelectConversation}
         onNewChat={handleNewChat}
@@ -217,7 +220,8 @@ function ConversationDetailContent() {
             <Composer
               onSend={(text) => sendMessage(text, conversationId)}
               onSendMessage={(text) => sendMessage(text, conversationId)}
-              isLoading={isThinking || isTyping}
+              isLoading={isBusy}
+              onStop={stop}
             />
           </div>
         </div>

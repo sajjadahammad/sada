@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
-import { getNote } from '@/lib/workspace';
+import { cleanFolderName, getNote } from '@/lib/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,7 +36,8 @@ export async function PATCH(req: NextRequest, context: Ctx) {
     const body = await req.json().catch(() => null);
     const updates: Record<string, unknown> = {};
     if (typeof body?.title === 'string' && body.title.trim()) updates.title = body.title.trim().slice(0, 200);
-    if (typeof body?.folder === 'string' && body.folder.trim()) updates.folder = body.folder.trim().slice(0, 100);
+    const folder = cleanFolderName(body?.folder);
+    if (folder) updates.folder = folder;
     if (Array.isArray(body?.tags)) {
       updates.tags = body.tags.filter((t: unknown) => typeof t === 'string').slice(0, 20);
     }

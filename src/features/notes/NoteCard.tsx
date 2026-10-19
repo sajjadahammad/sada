@@ -4,11 +4,15 @@ import React from 'react';
 import Link from 'next/link';
 import { NoteItem } from '@/types/note';
 import { Icon } from '@/components/icons/Icon';
+import { NOTE_DRAG_TYPE } from './FolderList';
 
 export interface NoteCardProps {
   note: NoteItem;
   index?: number;
   onDelete?: (id: string, title: string) => void;
+  /** Folder names to offer in the "move to" control; omit to hide it. */
+  folders?: string[];
+  onMove?: (id: string, folder: string) => void;
   className?: string;
 }
 
@@ -16,6 +20,8 @@ export function NoteCard({
   note,
   index = 0,
   onDelete,
+  folders = [],
+  onMove,
   className = '',
 }: NoteCardProps) {
   const statusStyles: Record<
@@ -33,12 +39,18 @@ export function NoteCard({
 
   return (
     <div
-      className={`group relative flex items-center gap-4 p-3.5 px-4.5 rounded-card bg-surface border border-line text-ink animate-fade-up hover:border-muted/60 transition-colors ${className}`}
+      draggable={!!onMove}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(NOTE_DRAG_TYPE, note.id);
+        e.dataTransfer.effectAllowed = 'move';
+      }}
+      className={`group relative flex items-center gap-4 p-3.5 px-4.5 rounded-card bg-surface border border-line text-ink animate-fade-up hover:border-muted/60 transition-colors ${onMove ? 'cursor-grab active:cursor-grabbing' : ''} ${className}`}
       style={{ animationDelay: delaySec }}
     >
       {/* Arch Glyph Avatar */}
       <Link
         href={`/notes/${note.id}`}
+        draggable={false}
         className="shrink-0 w-11 h-13 rounded-t-full rounded-b-xl bg-surface-2 text-accent-text flex items-center justify-center font-display text-base font-semibold select-none no-underline"
         aria-hidden="true"
       >
@@ -48,6 +60,7 @@ export function NoteCard({
       {/* Main Info */}
       <Link
         href={`/notes/${note.id}`}
+        draggable={false}
         className="flex-1 min-w-0 flex flex-col gap-1.5 no-underline text-ink"
       >
         <div dir="auto" className="text-base font-medium truncate hover:text-accent-text transition-colors">
@@ -74,6 +87,24 @@ export function NoteCard({
           )}
           {note.status}
         </span>
+
+        {onMove && folders.length > 0 && (
+          <select
+            aria-label={`Move "${note.title}" to a folder`}
+            title="Move to folder"
+            value={folders.includes(note.folder) ? note.folder : ''}
+            onChange={(e) => e.target.value && onMove(note.id, e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            className="h-8 max-w-32 rounded-lg border border-line bg-surface-2 text-ink text-micro px-2 cursor-pointer opacity-70 group-hover:opacity-100 focus:opacity-100 focus:outline-none focus:border-accent"
+          >
+            {!folders.includes(note.folder) && <option value="">Move to…</option>}
+            {folders.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+        )}
 
         {onDelete && (
           <button

@@ -7,7 +7,9 @@ export interface ComposerProps {
   onSendMessage?: (text: string) => void;
   onSend?: (text: string) => void;
   onRecordVoice?: () => void;
+  /** This conversation is answering: sending is paused and Stop is offered. */
   isLoading?: boolean;
+  onStop?: () => void;
   className?: string;
 }
 
@@ -16,6 +18,7 @@ export function Composer({
   onSend,
   onRecordVoice,
   isLoading = false,
+  onStop,
   className = '',
 }: ComposerProps) {
   const [text, setText] = useState('');
@@ -126,7 +129,7 @@ export function Composer({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (!text.trim() || isLoading) return;
     const sendFn = onSend || onSendMessage;
     if (sendFn) sendFn(text);
     setText('');
@@ -192,15 +195,27 @@ export function Composer({
           <Icon name="record" size={20} className={isRecording ? 'text-red' : ''} />
         </button>
 
-        {/* Send Button */}
-        <button
-          type="submit"
-          disabled={isRecording || isTranscribing || !text.trim()}
-          aria-label="Send"
-          className="w-11.5 h-11.5 rounded-input border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0 shadow-xs disabled:opacity-40"
-        >
-          <Icon name="send" size={20} />
-        </button>
+        {/* Stop while this conversation is answering, otherwise Send */}
+        {isLoading && onStop ? (
+          <button
+            type="button"
+            onClick={onStop}
+            aria-label="Stop generating"
+            title="Stop generating"
+            className="w-11.5 h-11.5 rounded-input border border-line bg-surface-2 text-ink flex items-center justify-center cursor-pointer hover:bg-red-soft hover:text-red transition-colors shrink-0"
+          >
+            <span className="w-3.5 h-3.5 rounded-xs bg-current" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={isLoading || isRecording || isTranscribing || !text.trim()}
+            aria-label="Send"
+            className="w-11.5 h-11.5 rounded-input border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0 shadow-xs disabled:opacity-40"
+          >
+            <Icon name="send" size={20} />
+          </button>
+        )}
       </form>
     </div>
   );
