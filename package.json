@@ -19,6 +19,7 @@
     "@sentry/nextjs": "^11.8.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
+    "@vercel/analytics": "^2.0.1",
     "ai": "^7.0.143",
     "clsx": "^2.1.1",
     "dotenv": "^16.4.7",

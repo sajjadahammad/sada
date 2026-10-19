@@ -34,6 +34,20 @@ export default function SettingsPage() {
   const [isClearingConvos, setIsClearingConvos] = useState(false);
   const [clearedSuccess, setClearedSuccess] = useState(false);
 
+  // MCP connection info (origin is only known in the browser)
+  const [mcpUrl, setMcpUrl] = useState('/api/mcp');
+  const [mcpCopied, setMcpCopied] = useState(false);
+  useEffect(() => setMcpUrl(`${window.location.origin}/api/mcp`), []);
+  const mcpConfig = JSON.stringify({ mcpServers: { sada: { url: mcpUrl } } }, null, 2);
+
+  const handleCopyMcp = async () => {
+    try {
+      await navigator.clipboard.writeText(mcpConfig);
+      setMcpCopied(true);
+      setTimeout(() => setMcpCopied(false), 2000);
+    } catch {}
+  };
+
   useEffect(() => {
     if (user?.user_metadata?.full_name) {
       setFullName(user.user_metadata.full_name);
@@ -357,6 +371,42 @@ export default function SettingsPage() {
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* MCP Server */}
+        <section className="p-6 rounded-2xl bg-surface border border-line flex flex-col gap-5 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-accent-soft text-accent-text flex items-center justify-center">
+              <Icon name="cpu" size={20} strokeWidth={2} />
+            </div>
+            <div className="flex flex-col">
+              <h2 className="m-0 font-display font-semibold text-title-sm">
+                MCP Server
+              </h2>
+              <span className="text-micro text-muted">
+                Connect Claude, Cursor, or any MCP client to your notes and tasks
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <span className="text-caption font-medium text-ink">Add this to your MCP client config</span>
+            <pre className="m-0 p-3.5 rounded-xl border border-line bg-surface-2 text-micro font-mono text-ink overflow-x-auto" dir="ltr">
+              {mcpConfig}
+            </pre>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-micro text-muted">
+                Legacy SSE transport: <code>{mcpUrl}/sse</code>
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyMcp}
+                className="h-10 px-4 rounded-xl border border-line bg-surface text-ink text-caption font-semibold hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+              >
+                {mcpCopied ? 'Copied!' : 'Copy config'}
+              </button>
             </div>
           </div>
         </section>

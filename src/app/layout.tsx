@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Reem_Kufi, Readex_Pro, Amiri } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 import { ModelHydrator } from '@/components/layout/ModelHydrator';
 
@@ -173,6 +174,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-bg text-ink font-ui antialiased selection:bg-accent-soft selection:text-accent-text">
         <ModelHydrator />
         {children}
+        <Analytics />
       </body>
     </html>
   );
