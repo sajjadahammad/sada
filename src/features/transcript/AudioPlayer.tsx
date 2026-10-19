@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { getWaveformBarHeights } from '@/mocks/segments';
+import { getWaveformBarHeights } from '@/lib/waveform';
 import { formatTime } from '@/lib/format-time';
 
 export interface AudioPlayerProps {

@@ -57,6 +57,26 @@ export async function POST(
     }
 
     const supabase = createAdminClient();
+
+    // Ensure parent conversation row exists in DB before inserting message
+    const { data: existingConvo } = await supabase
+      .from('conversations')
+      .select('id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!existingConvo) {
+      const authClient = await createClient();
+      const { data: { user } } = await authClient.auth.getUser();
+      await supabase.from('conversations').upsert({
+        id,
+        user_id: user?.id || null,
+        title: role === 'user' ? content.trim().slice(0, 45) : 'Conversation',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+    }
+
     const newMsg = {
       id: messageId || `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       conversation_id: id,
@@ -74,6 +94,10 @@ export async function POST(
       .insert(newMsg)
       .select()
       .single();
+
+    if (error) {
+      console.warn('Error inserting chat message to Supabase:', error);
+    }
 
     // Update conversation timestamp and title if it's the first user message
     try {

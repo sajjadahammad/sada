@@ -138,7 +138,8 @@ function ChatContent() {
   };
 
   const handleComposerSend = async (text: string) => {
-    if (!activeConvoId) {
+    let cid = activeConvoId;
+    if (!cid) {
       try {
         const res = await fetch('/api/conversations', {
           method: 'POST',
@@ -146,7 +147,7 @@ function ChatContent() {
           body: JSON.stringify({ title: text.slice(0, 40) }),
         });
         const data = await res.json();
-        const cid = data?.conversation?.id || `convo_${Date.now()}`;
+        cid = data?.conversation?.id || `convo_${Date.now().toString(36)}`;
         const newConvo: ConversationItem = {
           id: cid,
           title: text.slice(0, 40),
@@ -155,13 +156,11 @@ function ChatContent() {
         };
         setConversations((prev) => [newConvo, ...prev]);
         setActiveConvoId(cid);
-        sendMessage(text);
-        return;
       } catch {
         // proceed
       }
     }
-    sendMessage(text);
+    sendMessage(text, cid);
   };
 
   const starterChips = [

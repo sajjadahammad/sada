@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { IconRail } from '@/components/layout/IconRail';
 import { ConversationList } from '@/features/chat/ConversationList';
@@ -9,26 +9,64 @@ import { UserMessage } from '@/features/chat/UserMessage';
 import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
 import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
-import { mockConversations } from '@/mocks/conversations';
 import { ConversationItem } from '@/types/chat';
+import { Icon } from '@/components/icons/Icon';
 
 function ConversationDetailContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const conversationId = (params?.conversationId as string) || 'c1';
+  const conversationId = (params?.conversationId as string) || '';
   const initialQuery = searchParams.get('q') || '';
   const selectedNoteId = searchParams.get('noteId') || '';
 
-  const [conversations, setConversations] = useState<ConversationItem[]>(mockConversations);
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+
+  // Fetch real conversations from Supabase API
+  useEffect(() => {
+    let isMounted = true;
+    async function loadConversations() {
+      try {
+        const res = await fetch('/api/conversations');
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.conversations) && isMounted) {
+            const mapped: ConversationItem[] = data.conversations.map(
+              (c: { id: string; title: string; updated_at?: string }) => {
+                let meta = 'Recent';
+                if (c.updated_at) {
+                  const d = new Date(c.updated_at);
+                  meta = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                }
+                return {
+                  id: c.id,
+                  title: c.title,
+                  meta,
+                  active: c.id === conversationId,
+                };
+              }
+            );
+            setConversations(mapped);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load conversations:', err);
+      }
+    }
+
+    loadConversations();
+    return () => {
+      isMounted = false;
+    };
+  }, [conversationId]);
+
+  const handleTitleUpdate = (newTitle: string) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conversationId ? { ...c, title: newTitle } : c))
+    );
+  };
 
   const {
-    isDemoMode,
-    demoPhase,
-    demoDecision,
-    demoSteps,
-    demoProposed,
-    runDemo,
     startNewChat,
     messages,
     isThinking,
@@ -40,12 +78,31 @@ function ConversationDetailContent() {
     sendMessage,
     handleApprove,
     handleReject,
-  } = useLiveAgentChat({ selectedNoteId, initialQuery });
+  } = useLiveAgentChat({
+    conversationId,
+    selectedNoteId,
+    initialQuery,
+    onTitleUpdate: handleTitleUpdate,
+  });
 
-  const currentConvo =
-    conversations.find((c) => c.id === conversationId) || conversations[0];
+  const currentConvo = conversations.find((c) => c.id === conversationId);
 
-  const handleNewChat = () => {
+  const handleNewChat = async () => {
+    try {
+      const res = await fetch('/api/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'New conversation' }),
+      });
+      const data = await res.json();
+      if (data?.conversation?.id) {
+        router.push(`/chat/${data.conversation.id}`);
+        startNewChat();
+        return;
+      }
+    } catch {
+      // Fallback
+    }
     router.push('/chat');
     startNewChat();
   };
@@ -53,6 +110,12 @@ function ConversationDetailContent() {
   const handleSelectConversation = (id: string) => {
     router.push(`/chat/${id}`);
   };
+
+  const starterChips = [
+    { label: 'Summarize my recent voice notes', icon: 'notes' as const },
+    { label: 'What tasks are waiting on me?', icon: 'check' as const },
+    { label: 'ما هي أهم النقاط في ملاحظاتي الأخيرة؟', icon: 'chat' as const },
+  ];
 
   return (
     <div
@@ -71,44 +134,44 @@ function ConversationDetailContent() {
 
       <main className="flex-1 basis-140 min-w-0 flex flex-col min-h-screen">
         <ChatHeader
-          title={currentConvo?.title || 'Conversation'}
-          onReplay={runDemo}
+          title={currentConvo?.title || 'Chat with Sada'}
           onNewChat={handleNewChat}
         />
 
         <div className="flex-1 w-full max-w-215 mx-auto box-border p-7 px-6 sm:px-9 flex flex-col gap-5.5 overflow-y-auto">
-          {isDemoMode && conversationId === 'c1' && messages.length === 0 && (
-            <>
-              <UserMessage />
-              <AssistantMessage
-                isThinking={demoPhase >= 1 && demoPhase <= 4}
-                isTyping={demoPhase === 4}
-                isAnswered={demoPhase >= 5}
-                showApproval={demoPhase >= 6}
-                steps={demoSteps}
-                proposed={demoProposed}
-                decision={demoDecision}
-                onApprove={() => handleApprove()}
-                onReject={() => handleReject()}
-                onReplay={runDemo}
-              />
-            </>
-          )}
-
-          {!isDemoMode && messages.length === 0 && !isThinking && (
-            <div className="text-center py-12 flex flex-col items-center gap-3 animate-fade-up">
-              <div className="w-12 h-14 rounded-t-full rounded-b-xl bg-surface-2 text-accent-text font-display text-lg font-semibold flex items-center justify-center select-none shadow-xs">
+          {/* Empty state when no messages yet */}
+          {messages.length === 0 && !streamingText && !isThinking && (
+            <div className="py-16 flex flex-col items-center justify-center text-center gap-4 animate-fade-up">
+              <div className="w-14 h-16 rounded-t-full rounded-b-xl bg-surface-2 text-accent flex items-center justify-center font-display text-2xl font-bold shadow-xs">
                 ص
               </div>
-              <h2 className="m-0 font-display font-semibold text-headline">
-                {currentConvo?.title || 'New conversation'}
-              </h2>
-              <p className="m-0 text-caption text-muted max-w-100">
-                Type your question or click the mic icon to speak. Sada searches your private voice notes, retrieves transcripts, and organizes tasks.
-              </p>
+              <div className="flex flex-col gap-1 max-w-md">
+                <h3 className="m-0 font-display font-semibold text-title">
+                  {currentConvo?.title || 'Ask about your notes'}
+                </h3>
+                <p className="m-0 text-caption text-muted">
+                  Ask questions, search transcripts, or extract actionable tasks from your recorded voice notes.
+                </p>
+              </div>
+
+              {/* Quick Starter Chips */}
+              <div className="flex flex-wrap gap-2 justify-center max-w-lg pt-2">
+                {starterChips.map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => sendMessage(chip.label, conversationId)}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface border border-line text-ink text-caption hover:bg-surface-2 transition-colors cursor-pointer"
+                  >
+                    <Icon name={chip.icon} size={15} className="text-accent" />
+                    <span>{chip.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
+          {/* Render real conversation messages */}
           {messages.map((m) =>
             m.role === 'user' ? (
               <UserMessage key={m.id} message={m.content} meta={m.meta} />
@@ -123,30 +186,36 @@ function ConversationDetailContent() {
                 decision={m.approval?.decision}
                 onApprove={() => handleApprove(m.approval?.id)}
                 onReject={() => handleReject(m.approval?.id)}
-                onReplay={runDemo}
               />
             )
           )}
 
-          {(isThinking || isTyping || streamingText || currentSteps.length > 0) && (
+          {/* Real live streaming assistant message */}
+          {(streamingText || isThinking || isTyping || currentSteps.length > 0) && (
             <AssistantMessage
               content={streamingText}
               isThinking={isThinking}
               isTyping={isTyping}
-              isAnswered={!!streamingText}
               steps={currentSteps}
               citations={currentCitations}
               showApproval={!!currentApproval}
               proposed={currentApproval?.proposed}
-              decision={currentApproval?.decision || 'pending'}
+              decision={currentApproval?.decision}
               onApprove={() => handleApprove(currentApproval?.id)}
               onReject={() => handleReject(currentApproval?.id)}
-              onReplay={runDemo}
             />
           )}
         </div>
 
-        <Composer onSendMessage={sendMessage} />
+        <div className="p-7 px-6 sm:px-9 pt-0">
+          <div className="w-full max-w-215 mx-auto">
+            <Composer
+              onSend={(text) => sendMessage(text, conversationId)}
+              onSendMessage={(text) => sendMessage(text, conversationId)}
+              isLoading={isThinking || isTyping}
+            />
+          </div>
+        </div>
       </main>
     </div>
   );

@@ -9,6 +9,9 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "^1.1.0",
+    "@langchain/core": "^1.2.18",
+    "@langchain/mcp-adapters": "^2.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "ai": "^4.1.0",

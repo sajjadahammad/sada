@@ -62,14 +62,14 @@ export async function POST(req: NextRequest) {
           .select();
 
         if (!error && inserted) {
-          itemsToInsert.forEach((t) => store.addTask(t));
+          itemsToInsert.forEach((t: (typeof itemsToInsert)[number]) => store.addTask(t as unknown as Parameters<typeof store.addTask>[0]));
           return NextResponse.json({ tasks: inserted });
         }
       } catch (dbErr) {
         console.warn('Supabase batch task insert error:', dbErr);
       }
 
-      const created = itemsToInsert.map((t) => store.addTask(t));
+      const created = itemsToInsert.map((t: (typeof itemsToInsert)[number]) => store.addTask(t as unknown as Parameters<typeof store.addTask>[0]));
       return NextResponse.json({ tasks: created });
     }
 

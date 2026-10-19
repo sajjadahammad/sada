@@ -42,8 +42,18 @@ class WorkspaceStore {
   }
 
   // Tasks API
-  getTasks(): TaskItem[] {
-    return this.tasks;
+  getTasks(status?: string): TaskItem[] {
+    if (!status || status === 'all') return this.tasks;
+    return this.tasks.filter(t => t.status === status);
+  }
+
+  getApprovals(): PendingApproval[] {
+    return this.approvals;
+  }
+
+  addApproval(approval: PendingApproval): PendingApproval {
+    this.approvals.unshift(approval);
+    return approval;
   }
 
   getTask(id: string): TaskItem | undefined {
@@ -104,8 +114,9 @@ class WorkspaceStore {
 
     // Apply mutation on approval
     let executionResult: unknown = null;
+    const payload = approval.payload || (approval.details as Record<string, unknown>) || {};
     if (approval.toolName === 'create_tasks') {
-      const items = (approval.payload.tasks as Array<{ title: string; due_date?: string; source_note_id?: string; source_excerpt?: string }>) || [];
+      const items = (payload.tasks as Array<{ title: string; due_date?: string; source_note_id?: string; source_excerpt?: string }>) || [];
       const created = items.map(item => this.addTask({
         title: item.title,
         status: 'pending',
@@ -115,18 +126,18 @@ class WorkspaceStore {
       }));
       executionResult = { created_count: created.length, tasks: created };
     } else if (approval.toolName === 'update_task') {
-      const taskId = approval.payload.taskId as string;
-      const updates = approval.payload.updates as Partial<TaskItem>;
+      const taskId = payload.taskId as string;
+      const updates = payload.updates as Partial<TaskItem>;
       const updated = this.updateTask(taskId, updates);
       executionResult = { updated };
     } else if (approval.toolName === 'update_note_metadata') {
-      const noteId = approval.payload.noteId as string;
-      const updates = approval.payload.updates as { title?: string; folder?: string; tags?: string[] };
+      const noteId = payload.noteId as string;
+      const updates = payload.updates as { title?: string; folder?: string; tags?: string[] };
       const updated = this.updateNoteMetadata(noteId, updates);
       executionResult = { updated };
     } else if (approval.toolName === 'save_summary') {
-      const noteId = approval.payload.noteId as string;
-      const summary = approval.payload.summary as string;
+      const noteId = payload.noteId as string;
+      const summary = payload.summary as string;
       const updated = this.updateNoteMetadata(noteId, { summary });
       executionResult = { updated };
     }

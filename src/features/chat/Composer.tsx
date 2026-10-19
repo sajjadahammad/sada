@@ -5,13 +5,17 @@ import { Icon } from '@/components/icons/Icon';
 
 export interface ComposerProps {
   onSendMessage?: (text: string) => void;
+  onSend?: (text: string) => void;
   onRecordVoice?: () => void;
+  isLoading?: boolean;
   className?: string;
 }
 
 export function Composer({
   onSendMessage,
+  onSend,
   onRecordVoice,
+  isLoading = false,
   className = '',
 }: ComposerProps) {
   const [text, setText] = useState('');
@@ -122,7 +126,8 @@ export function Composer({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    if (onSendMessage) onSendMessage(text);
+    const sendFn = onSend || onSendMessage;
+    if (sendFn) sendFn(text);
     setText('');
   };
 

@@ -44,12 +44,6 @@ export function useLiveAgentChat({
     decision: ApprovalDecision;
   } | null>(null);
 
-  // Demo mode is explicitly OFF by default for real user chats
-  const [isDemoMode, setIsDemoMode] = useState(false);
-  const demoTimersRef = useRef<NodeJS.Timeout[]>([]);
-  const [demoPhase, setDemoPhase] = useState(0);
-  const [demoDecision, setDemoDecision] = useState<ApprovalDecision>('pending');
-
   // Load existing messages when conversationId changes
   useEffect(() => {
     if (!conversationId) {
@@ -96,28 +90,7 @@ export function useLiveAgentChat({
     };
   }, [conversationId]);
 
-  const clearDemoTimers = useCallback(() => {
-    demoTimersRef.current.forEach((t) => clearTimeout(t));
-    demoTimersRef.current = [];
-  }, []);
-
-  const runDemo = useCallback(() => {
-    clearDemoTimers();
-    setIsDemoMode(true);
-    setDemoDecision('pending');
-    setDemoPhase(0);
-    const timings = [700, 1700, 2700, 3700, 4900, 5700];
-    timings.forEach((ms, index) => {
-      const id = setTimeout(() => {
-        setDemoPhase(index + 1);
-      }, ms);
-      demoTimersRef.current.push(id);
-    });
-  }, [clearDemoTimers]);
-
   const startNewChat = useCallback(() => {
-    clearDemoTimers();
-    setIsDemoMode(false);
     setMessages([]);
     setStreamingText('');
     setCurrentSteps([]);
@@ -125,14 +98,11 @@ export function useLiveAgentChat({
     setCurrentApproval(null);
     setIsThinking(false);
     setIsTyping(false);
-  }, [clearDemoTimers]);
+  }, []);
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, overrideConvoId?: string) => {
       if (!text.trim()) return;
-
-      setIsDemoMode(false);
-      clearDemoTimers();
 
       const userMsg: ChatMessage = {
         id: `user_${Date.now()}`,
@@ -149,9 +119,28 @@ export function useLiveAgentChat({
       setCurrentCitations([]);
       setCurrentApproval(null);
 
+      let effectiveConvoId = overrideConvoId || conversationId;
+      if (!effectiveConvoId) {
+        try {
+          const cRes = await fetch('/api/conversations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: text.trim().slice(0, 40) }),
+          });
+          if (cRes.ok) {
+            const cData = await cRes.json();
+            if (cData?.conversation?.id) {
+              effectiveConvoId = cData.conversation.id;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+
       // Persist user message to Supabase
-      if (conversationId) {
-        fetch(`/api/conversations/${conversationId}`, {
+      if (effectiveConvoId) {
+        fetch(`/api/conversations/${effectiveConvoId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -218,30 +207,37 @@ export function useLiveAgentChat({
               if (event.type === 'step') {
                 setIsThinking(false);
                 setIsTyping(true);
-                const stepKey = event.step.callId;
+                const stepKey = (event.id as string) || (event.step?.callId as string) || `step_${stepMap.size + 1}`;
                 const existing = stepMap.get(stepKey);
+                const isRunning = event.running ?? (event.step?.state === 'running');
+                const isDone = event.done ?? (event.step?.state === 'done');
                 stepMap.set(stepKey, {
-                  ...existing,
-                  label: event.step.label || existing?.label || 'Processing',
-                  detail: event.step.detail || existing?.detail || '',
-                  state: event.step.state || 'running',
-                  at: event.step.stepIndex ?? existing?.at ?? 1,
+                  label: (event.label as string) || (event.step?.label as string) || existing?.label || 'Processing',
+                  detail: (event.detail as string) || (event.step?.detail as string) || existing?.detail || '',
+                  running: isRunning,
+                  done: isDone,
+                  waiting: !isRunning && !isDone,
+                  opacity: '1',
                 });
                 setCurrentSteps(Array.from(stepMap.values()));
               } else if (event.type === 'text-delta') {
                 setIsThinking(false);
                 setIsTyping(false);
-                accumulatedText += event.text;
-                setStreamingText(accumulatedText);
+                const chunk = event.delta || event.text || event.textDelta || '';
+                if (chunk) {
+                  accumulatedText += chunk;
+                  setStreamingText(accumulatedText);
+                }
               } else if (event.type === 'approval') {
                 capturedApproval = event.approval;
+                const tasksList = (capturedApproval?.details?.tasks || capturedApproval?.payload?.tasks || []) as Array<{
+                  title: string;
+                  due_date?: string;
+                  source_note_id?: string;
+                }>;
                 setCurrentApproval({
                   id: capturedApproval?.id || `appr_${Date.now()}`,
-                  proposed: ((capturedApproval?.details?.tasks as Array<{
-                    title: string;
-                    due_date?: string;
-                    source_note_id?: string;
-                  }>) || []).map((t, idx) => ({
+                  proposed: tasksList.map((t, idx) => ({
                     title: t.title,
                     due: t.due_date ? `«${t.due_date}»` : 'Not specified',
                     src: t.source_note_id || 'Voice note',
@@ -274,7 +270,7 @@ export function useLiveAgentChat({
             ? {
                 id: capturedApproval.id,
                 decision: 'pending',
-                proposed: ((capturedApproval.details?.tasks as Array<{
+                proposed: (((capturedApproval.details?.tasks || capturedApproval.payload?.tasks) as Array<{
                   title: string;
                   due_date?: string;
                   source_note_id?: string;
@@ -295,8 +291,8 @@ export function useLiveAgentChat({
         setCurrentApproval(null);
 
         // Persist assistant response to Supabase
-        if (conversationId) {
-          fetch(`/api/conversations/${conversationId}`, {
+        if (effectiveConvoId) {
+          fetch(`/api/conversations/${effectiveConvoId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -316,7 +312,7 @@ export function useLiveAgentChat({
         setIsTyping(false);
       }
     },
-    [messages, selectedNoteId, conversationId, onTitleUpdate, clearDemoTimers]
+    [messages, selectedNoteId, conversationId, onTitleUpdate]
   );
 
   // Handle Approvals
@@ -384,12 +380,6 @@ export function useLiveAgentChat({
   }, [initialQuery, sendMessage]);
 
   return {
-    isDemoMode,
-    demoPhase,
-    demoDecision,
-    demoSteps: [],
-    demoProposed: [],
-    runDemo,
     startNewChat,
     messages,
     isThinking,

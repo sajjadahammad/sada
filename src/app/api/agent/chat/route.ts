@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { store } from '@/lib/store';
 import { PendingApproval, ToolExecutionRecord } from '@/lib/types';
+import { getAdaptedMcpTools } from '@/lib/mcp/client';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -84,9 +85,18 @@ export async function POST(req: NextRequest) {
     const { data: { user } } = await authClient.auth.getUser();
     const userId = user?.id || null;
 
-    const tools = createWorkspaceTools((approval) => {
+    const workspaceTools = createWorkspaceTools((approval) => {
       createdApprovals.push(approval);
     }, userId);
+
+    let mcpTools = {};
+    try {
+      mcpTools = await getAdaptedMcpTools();
+    } catch (mcpErr) {
+      console.warn('Could not load external MCP tools:', mcpErr);
+    }
+
+    const tools = { ...workspaceTools, ...mcpTools };
 
     let contextPrompt = '';
     if (selectedNoteId) {
@@ -258,6 +268,7 @@ ${contextPrompt}`;
               emit({
                 type: 'text-delta',
                 delta: part.textDelta,
+                text: part.textDelta,
               });
             }
           }

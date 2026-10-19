@@ -39,9 +39,12 @@ export interface ToolExecutionRecord {
 
 export interface PendingApproval {
   id: string;
-  toolName: 'create_tasks' | 'update_task' | 'update_note_metadata' | 'save_summary';
-  description: string;
-  payload: Record<string, unknown>;
+  toolName?: 'create_tasks' | 'update_task' | 'update_note_metadata' | 'save_summary';
+  actionType?: string;
+  summary?: string;
+  description?: string;
+  details?: Record<string, unknown>;
+  payload?: Record<string, unknown>;
   createdAt: string;
   status: 'pending' | 'approved' | 'rejected';
 }

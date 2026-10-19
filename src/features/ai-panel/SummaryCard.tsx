@@ -12,8 +12,8 @@ export interface SummaryCardProps {
 }
 
 export function SummaryCard({
-  summary = 'Al Noor wants the hero section reworked and the logo made clearer on the dark background, with the new version sent before Thursday. Pricing should move to three tiers: Basic, Studio and Agency. Invoice to be emailed once the homepage is finished.',
-  badge = 'Draft · transcript rev. 2',
+  summary = 'No summary generated yet.',
+  badge = 'Summary',
   isSaving = false,
   isSaved = false,
   onSave,

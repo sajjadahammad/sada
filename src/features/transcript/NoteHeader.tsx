@@ -16,13 +16,13 @@ export interface NoteHeaderProps {
 }
 
 export function NoteHeader({
-  folder = 'Clients · Al Noor',
-  title = 'Landing page redesign, Al Noor Studio',
+  folder = 'Recordings',
+  title = 'Voice note',
   status = 'Transcribed',
-  lang = 'Arabic (Gulf) + English',
-  duration = '4:32',
-  tags = ['# website', '# urgent'],
-  recordedAt = 'Recorded 18 Oct 2026, 11:20',
+  lang = 'Arabic',
+  duration = '0:00',
+  tags = [],
+  recordedAt = '',
   onExport,
   onDelete,
   className = '',

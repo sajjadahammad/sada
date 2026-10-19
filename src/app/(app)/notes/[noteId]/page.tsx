@@ -10,8 +10,6 @@ import { SegmentList } from '@/features/transcript/SegmentList';
 import { SummaryCard } from '@/features/ai-panel/SummaryCard';
 import { RequestedWorkList } from '@/features/ai-panel/RequestedWorkList';
 import { Icon } from '@/components/icons/Icon';
-import { mockSegments } from '@/mocks/segments';
-import { mockRequestedWork } from '@/mocks/tasks';
 import { TranscriptSegment } from '@/types/transcript';
 import { RequestedWorkItem } from '@/types/task';
 
@@ -21,31 +19,19 @@ interface NoteDetailPageProps {
 
 export default function NoteDetailPage({ params }: NoteDetailPageProps) {
   const resolvedParams = use(params);
-  const noteId = resolvedParams?.noteId || 'note_ar_01';
+  const noteId = resolvedParams?.noteId || '';
   const router = useRouter();
 
-  const isMockSeed =
-    noteId === 'note_ar_01' || noteId === 'note_en_02' || noteId === 'note_ar_03';
-
-  const [noteTitle, setNoteTitle] = useState(
-    isMockSeed ? 'متطلبات العميل - منصة التكنولوجيا المالية' : 'Voice note'
-  );
-  const [folder, setFolder] = useState(isMockSeed ? 'مشاريع العملاء' : 'Recent Recordings');
+  const [noteTitle, setNoteTitle] = useState('Voice note');
+  const [folder, setFolder] = useState('Recordings');
   const [lang, setLang] = useState('Arabic');
   const [duration, setDuration] = useState('0:00');
   const [totalSeconds, setTotalSeconds] = useState(1);
   const [tags, setTags] = useState<string[]>(['# voice-note']);
   const [recordedAt, setRecordedAt] = useState('');
-  const [summary, setSummary] = useState(
-    isMockSeed
-      ? 'العميل يطلب إضافة لوحة تحكم باللغة العربية مع دعم الرسوم البيانية اللحظية وتحويل العملات قبل يوم الخميس القادم 22 أكتوبر.'
-      : ''
-  );
-
-  const [segments, setSegments] = useState<TranscriptSegment[]>(isMockSeed ? mockSegments : []);
-  const [requestedWork, setRequestedWork] = useState<RequestedWorkItem[]>(
-    isMockSeed ? mockRequestedWork : []
-  );
+  const [summary, setSummary] = useState('');
+  const [segments, setSegments] = useState<TranscriptSegment[]>([]);
+  const [requestedWork, setRequestedWork] = useState<RequestedWorkItem[]>([]);
   const [audioUrl, setAudioUrl] = useState<string | undefined>(`/api/audio/${noteId}`);
 
   // Playback sync
@@ -132,8 +118,6 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
                   lang: isAr ? 'ar' : 'en',
                 },
               ]);
-            } else if (isMockSeed) {
-              setSegments(mockSegments);
             } else {
               setSegments([]);
             }
@@ -158,7 +142,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
                       })
                     )
                   );
-                } else if (!isMockSeed) {
+                } else {
                   setRequestedWork([]);
                 }
               }
@@ -174,7 +158,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
     return () => {
       isMounted = false;
     };
-  }, [noteId, isMockSeed]);
+  }, [noteId]);
 
   // Handle audio time updates to highlight active segment safely
   const handleTimeUpdate = useCallback(

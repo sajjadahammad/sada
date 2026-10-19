@@ -6,10 +6,11 @@ import { Icon } from '@/components/icons/Icon';
 
 export interface HeroCardProps {
   onUploadClick?: () => void;
+  isUploading?: boolean;
   className?: string;
 }
 
-export function HeroCard({ onUploadClick, className = '' }: HeroCardProps) {
+export function HeroCard({ onUploadClick, isUploading = false, className = '' }: HeroCardProps) {
   return (
     <section
       className={`relative overflow-hidden rounded-hero bg-hero-bg text-hero-ink p-10 px-11 flex flex-wrap items-center justify-between gap-8 ${className}`}
