@@ -86,40 +86,9 @@ function ChatContent() {
 
   const activeConvo = conversations.find((c) => c.id === activeConvoId);
 
-  const handleNewChat = async () => {
-    try {
-      const res = await fetch('/api/conversations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'New conversation' }),
-      });
-      const data = await res.json();
-      if (data?.conversation?.id) {
-        const newConvo: ConversationItem = {
-          id: data.conversation.id,
-          title: data.conversation.title || 'New conversation',
-          meta: 'Just now',
-          active: true,
-          live: true,
-        };
-        setConversations((prev) => [newConvo, ...prev.map((c) => ({ ...c, active: false }))]);
-        setActiveConvoId(newConvo.id);
-        mutateConversations();
-        startNewChat();
-      }
-    } catch {
-      const fallbackId = `convo_${Date.now()}`;
-      const newConvo: ConversationItem = {
-        id: fallbackId,
-        title: 'New conversation',
-        meta: 'Just now',
-        active: true,
-        live: true,
-      };
-      setConversations((prev) => [newConvo, ...prev]);
-      setActiveConvoId(fallbackId);
-      startNewChat();
-    }
+  const handleNewChat = () => {
+    setActiveConvoId('');
+    startNewChat();
   };
 
   const handleSelectConversation = (id: string) => {
@@ -132,31 +101,8 @@ function ChatContent() {
     );
   };
 
-  const handleComposerSend = async (text: string) => {
-    let cid = activeConvoId;
-    if (!cid) {
-      try {
-        const res = await fetch('/api/conversations', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: text.slice(0, 40) }),
-        });
-        const data = await res.json();
-        cid = data?.conversation?.id || `convo_${Date.now().toString(36)}`;
-        const newConvo: ConversationItem = {
-          id: cid,
-          title: text.slice(0, 40),
-          meta: 'Just now',
-          active: true,
-        };
-        setConversations((prev) => [newConvo, ...prev]);
-        setActiveConvoId(cid);
-        mutateConversations();
-      } catch {
-        // proceed
-      }
-    }
-    sendMessage(text, cid);
+  const handleComposerSend = (text: string) => {
+    sendMessage(text, activeConvoId);
   };
 
   const starterChips = [

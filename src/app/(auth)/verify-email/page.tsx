@@ -9,7 +9,22 @@ function VerifyEmailContent() {
   const { lang } = useContext(AuthContext);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const email = searchParams.get('email') || 'demo@sada.studio';
+  const paramEmail = searchParams.get('email');
+  const [email, setEmail] = React.useState(paramEmail || '');
+
+  React.useEffect(() => {
+    if (paramEmail) {
+      setEmail(paramEmail);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('sada_pending_email', paramEmail);
+      }
+    } else if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('sada_pending_email');
+      if (stored) {
+        setEmail(stored);
+      }
+    }
+  }, [paramEmail]);
 
   return (
     <VerifyEmailCard

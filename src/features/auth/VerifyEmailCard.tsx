@@ -15,7 +15,7 @@ export interface VerifyEmailCardProps {
 }
 
 export function VerifyEmailCard({
-  email = 'you@studio.com',
+  email = '',
   lang = 'en',
   onUseDifferentEmail,
   className = '',
@@ -101,7 +101,7 @@ export function VerifyEmailCard({
       <p className="m-0 text-body leading-relaxed text-muted">
         {s.verifySub}{' '}
         <b dir="ltr" className="text-ink font-semibold">
-          {email}
+          {email || 'your email'}
         </b>
       </p>
 

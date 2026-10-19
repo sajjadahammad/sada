@@ -65,6 +65,10 @@ export function SignUpForm({
         password,
       });
 
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('sada_pending_email', email.trim());
+      }
+
       if (!signInRes.error) {
         if (onSuccess) onSuccess();
         else router.push('/notes');
@@ -118,7 +122,7 @@ export function SignUpForm({
             autoComplete="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Sajjad"
+            placeholder="Your name"
             className="h-12.5 px-4 rounded-input border border-line bg-surface text-ink text-body focus:border-accent outline-none transition-colors"
           />
         </label>

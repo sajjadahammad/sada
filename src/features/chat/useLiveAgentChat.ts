@@ -46,6 +46,11 @@ export function useLiveAgentChat({
     decision: ApprovalDecision;
   } | null>(null);
 
+  const messagesRef = useRef<ChatMessage[]>(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
   // Load existing messages when conversationId changes
   useEffect(() => {
     if (!conversationId) {
@@ -161,7 +166,7 @@ export function useLiveAgentChat({
       }
 
       try {
-        const history = [...messages, userMsg].map((m) => ({
+        const history = [...messagesRef.current, userMsg].map((m) => ({
           role: m.role,
           content: m.content,
         }));
@@ -316,7 +321,7 @@ export function useLiveAgentChat({
         setIsTyping(false);
       }
     },
-    [messages, selectedNoteId, conversationId, onTitleUpdate]
+    [selectedNoteId, conversationId, onTitleUpdate, onConversationCreated]
   );
 
   // Handle Approvals
@@ -376,14 +381,15 @@ export function useLiveAgentChat({
     [currentApproval]
   );
 
-  // Auto-run query if initialQuery passed from Dashboard or Note Detail
+  // Auto-run query once if initialQuery passed from Dashboard or Note Detail
   const initialQueryTriggered = useRef(false);
   useEffect(() => {
     if (initialQuery && initialQuery.trim() && !initialQueryTriggered.current) {
       initialQueryTriggered.current = true;
       sendMessage(initialQuery.trim());
     }
-  }, [initialQuery, sendMessage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   return {
     startNewChat,

@@ -21,8 +21,8 @@ export function SignInForm({
 }: SignInFormProps) {
   const router = useRouter();
   const s = getI18n(lang);
-  const [email, setEmail] = useState('demo@sada.studio');
-  const [password, setPassword] = useState('Password123!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
