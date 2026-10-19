@@ -12,6 +12,7 @@ import { RequestedWorkList } from '@/features/ai-panel/RequestedWorkList';
 import { Icon } from '@/components/icons/Icon';
 import { TranscriptSegment } from '@/types/transcript';
 import { RequestedWorkItem } from '@/types/task';
+import { useNote, useTasks } from '@/lib/swr';
 
 interface NoteDetailPageProps {
   params: Promise<{ noteId: string }>;
@@ -44,121 +45,96 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
   const [isConvertingTasks, setIsConvertingTasks] = useState(false);
   const [isTasksConverted, setIsTasksConverted] = useState(false);
 
-  // Fetch real note from API & Supabase
+  // SWR cached note and tasks
+  const { note: rawNote, mutate: mutateNote } = useNote(noteId);
+  const { rawTasks, mutate: mutateTasks } = useTasks();
+
+  // Populate note data from SWR cache
   useEffect(() => {
-    let isMounted = true;
-    async function loadNote() {
-      try {
-        const res = await fetch(`/api/notes/${noteId}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.note && isMounted) {
-            const n = data.note;
-            if (n.title) setNoteTitle(n.title);
-            if (n.folder) setFolder(n.folder);
-            if (n.tags && Array.isArray(n.tags)) {
-              setTags(n.tags.map((t: string) => (t.startsWith('#') ? t : `# ${t}`)));
-            }
-            if (n.summary) {
-              setSummary(n.summary);
-            } else if (n.text) {
-              setSummary(n.text);
-            }
-
-            if (n.duration_seconds) {
-              setTotalSeconds(n.duration_seconds);
-              const m = Math.floor(n.duration_seconds / 60);
-              const s = n.duration_seconds % 60;
-              setDuration(`${m}:${s < 10 ? '0' : ''}${s}`);
-            }
-
-            if (n.created_at) {
-              const d = new Date(n.created_at);
-              setRecordedAt(
-                `Recorded ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-              );
-            }
-
-            if (n.detected_language) {
-              setLang(
-                n.detected_language === 'ar' || n.detected_language === '[BH]' || n.detected_language === '[msa]'
-                  ? 'Arabic'
-                  : n.detected_language === 'en'
-                  ? 'English'
-                  : 'Arabic + English'
-              );
-            }
-
-            if (n.audio_url) {
-              setAudioUrl(n.audio_url);
-            } else {
-              setAudioUrl(`/api/audio/${noteId}`);
-            }
-
-            // Real segments from database
-            if (Array.isArray(n.segments) && n.segments.length > 0) {
-              setSegments(
-                n.segments.map((seg: { start: number; end: number; text: string }) => {
-                  const mm = Math.floor((seg.start ?? 0) / 60);
-                  const ss = Math.floor((seg.start ?? 0) % 60);
-                  const isAr = /[\u0600-\u06FF]/.test(seg.text || '');
-                  return {
-                    time: `${mm}:${ss < 10 ? '0' : ''}${ss}`,
-                    text: seg.text || '',
-                    lang: isAr ? 'ar' : 'en',
-                  };
-                })
-              );
-            } else if (n.text) {
-              const isAr = /[\u0600-\u06FF]/.test(n.text);
-              setSegments([
-                {
-                  time: '0:00',
-                  text: n.text,
-                  lang: isAr ? 'ar' : 'en',
-                },
-              ]);
-            } else {
-              setSegments([]);
-            }
-
-            // Fetch real tasks associated with this note from Supabase / API
-            const tasksRes = await fetch('/api/tasks');
-            if (tasksRes.ok) {
-              const tasksData = await tasksRes.json();
-              if (Array.isArray(tasksData.tasks)) {
-                const noteTasks = tasksData.tasks.filter(
-                  (t: { source_note_id?: string }) => t.source_note_id === noteId
-                );
-                if (noteTasks.length > 0) {
-                  setRequestedWork(
-                    noteTasks.map(
-                      (t: { id: string; title: string; due_date?: string; source_excerpt?: string }) => ({
-                        id: t.id,
-                        title: t.title,
-                        at: t.source_excerpt || 'Voice note extraction',
-                        due: t.due_date ? `«${t.due_date}»` : 'Not specified',
-                        hasDue: !!t.due_date,
-                      })
-                    )
-                  );
-                } else {
-                  setRequestedWork([]);
-                }
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load note details:', err);
-      }
+    if (!rawNote) return;
+    const n = rawNote;
+    if (n.title) setNoteTitle(n.title);
+    if (n.folder) setFolder(n.folder);
+    if (n.tags && Array.isArray(n.tags)) {
+      setTags(n.tags.map((t: string) => (t.startsWith('#') ? t : `# ${t}`)));
+    }
+    if (n.summary) {
+      setSummary(n.summary);
+    } else if (n.text) {
+      setSummary(n.text);
     }
 
-    loadNote();
-    return () => {
-      isMounted = false;
-    };
-  }, [noteId]);
+    if (n.duration_seconds) {
+      setTotalSeconds(n.duration_seconds);
+      const m = Math.floor(n.duration_seconds / 60);
+      const s = n.duration_seconds % 60;
+      setDuration(`${m}:${s < 10 ? '0' : ''}${s}`);
+    }
+
+    if (n.created_at) {
+      const d = new Date(n.created_at);
+      setRecordedAt(
+        `Recorded ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      );
+    }
+
+    if (n.detected_language) {
+      setLang(
+        n.detected_language === 'ar' || n.detected_language === '[BH]' || n.detected_language === '[msa]'
+          ? 'Arabic'
+          : n.detected_language === 'en'
+          ? 'English'
+          : 'Arabic + English'
+      );
+    }
+
+    setAudioUrl(`/api/audio/${noteId}`);
+
+    // Segments from database
+    if (Array.isArray(n.segments) && n.segments.length > 0) {
+      setSegments(
+        n.segments.map((seg: { start: number; end: number; text: string }) => {
+          const mm = Math.floor((seg.start ?? 0) / 60);
+          const ss = Math.floor((seg.start ?? 0) % 60);
+          const isAr = /[\u0600-\u06FF]/.test(seg.text || '');
+          return {
+            time: `${mm}:${ss < 10 ? '0' : ''}${ss}`,
+            text: seg.text || '',
+            lang: isAr ? 'ar' : 'en',
+          };
+        })
+      );
+    } else if (n.text) {
+      const isAr = /[\u0600-\u06FF]/.test(n.text);
+      setSegments([
+        {
+          time: '0:00',
+          text: n.text,
+          lang: isAr ? 'ar' : 'en',
+        },
+      ]);
+    } else {
+      setSegments([]);
+    }
+  }, [rawNote, noteId]);
+
+  // Populate tasks from SWR cache
+  useEffect(() => {
+    if (rawTasks && Array.isArray(rawTasks)) {
+      const noteTasks = rawTasks.filter((t) => t.source_note_id === noteId);
+      if (noteTasks.length > 0) {
+        setRequestedWork(
+          noteTasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            at: t.source_excerpt || 'Voice note extraction',
+            due: t.due_date ? `«${t.due_date}»` : 'Not specified',
+            hasDue: !!t.due_date,
+          }))
+        );
+      }
+    }
+  }, [rawTasks, noteId]);
 
   // Handle audio time updates to highlight active segment safely
   const handleTimeUpdate = useCallback(
@@ -192,6 +168,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ summary }),
       });
+      await mutateNote();
       setIsSummarySaved(true);
       setTimeout(() => setIsSummarySaved(false), 3000);
     } catch (err) {
@@ -220,6 +197,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
 
       if (res.ok) {
         setIsTasksConverted(true);
+        await mutateTasks();
       }
     } catch (err) {
       console.error('Failed to convert tasks:', err);

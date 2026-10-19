@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,82 +9,63 @@ export async function GET(
   context: { params: Promise<{ noteId: string }> }
 ) {
   const { noteId } = await context.params;
-  const audioDir = path.join(process.cwd(), 'public', 'audio');
 
-  const webmPath = path.join(audioDir, `${noteId}.webm`);
-  const wavPath = path.join(audioDir, `${noteId}.wav`);
+  try {
+    const supabase = createAdminClient();
 
-  let targetPath = '';
-  let contentType = 'audio/webm';
+    // 1. Download directly from Supabase Storage bucket 'sada' (checking .webm then .wav)
+    let blob: Blob | null = null;
+    let contentType = 'audio/webm';
 
-  if (fs.existsSync(webmPath)) {
-    targetPath = webmPath;
-    contentType = 'audio/webm';
-  } else if (fs.existsSync(wavPath)) {
-    targetPath = wavPath;
-    contentType = 'audio/wav';
-  }
-
-  if (!targetPath) {
-    try {
-      const { createAdminClient } = await import('@/lib/supabase/admin');
-      const supabase = createAdminClient();
-      const { data: blob, error } = await supabase.storage.from('sada').download(`audio/${noteId}.webm`);
-      if (!error && blob) {
-        const buffer = Buffer.from(await blob.arrayBuffer());
-        return new Response(buffer, {
-          status: 200,
-          headers: {
-            'Content-Length': buffer.length.toString(),
-            'Content-Type': 'audio/webm',
-            'Accept-Ranges': 'bytes',
-          },
-        });
+    const webmRes = await supabase.storage.from('sada').download(`audio/${noteId}.webm`);
+    if (!webmRes.error && webmRes.data) {
+      blob = webmRes.data;
+      contentType = 'audio/webm';
+    } else {
+      const wavRes = await supabase.storage.from('sada').download(`audio/${noteId}.wav`);
+      if (!wavRes.error && wavRes.data) {
+        blob = wavRes.data;
+        contentType = 'audio/wav';
       }
-    } catch {
-      // ignore
     }
-    return NextResponse.json({ error: 'Audio file not found' }, { status: 404 });
-  }
 
-  const stat = fs.statSync(targetPath);
-  const fileSize = stat.size;
-  const range = req.headers.get('range');
+    if (!blob) {
+      return NextResponse.json({ error: 'Audio file not found in Supabase Storage' }, { status: 404 });
+    }
 
-  if (range) {
-    const parts = range.replace(/bytes=/, '').split('-');
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-    const chunksize = end - start + 1;
-    const fileStream = fs.createReadStream(targetPath, { start, end });
+    const buffer = Buffer.from(await blob.arrayBuffer());
+    const fileSize = buffer.length;
+    const range = req.headers.get('range');
 
-    // Web-compatible readable stream
-    const readable = new ReadableStream({
-      start(controller) {
-        fileStream.on('data', (chunk) => controller.enqueue(chunk));
-        fileStream.on('end', () => controller.close());
-        fileStream.on('error', (err) => controller.error(err));
-      },
-    });
+    // Handle audio scrubber byte-range requests (HTTP 206 Partial Content)
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const chunksize = end - start + 1;
+      const chunk = buffer.subarray(start, end + 1);
 
-    return new Response(readable, {
-      status: 206,
+      return new Response(chunk, {
+        status: 206,
+        headers: {
+          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': chunksize.toString(),
+          'Content-Type': contentType,
+        },
+      });
+    }
+
+    return new Response(buffer, {
+      status: 200,
       headers: {
-        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': chunksize.toString(),
+        'Content-Length': fileSize.toString(),
         'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
       },
     });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Storage streaming error';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  const fileBuffer = fs.readFileSync(targetPath);
-  return new Response(fileBuffer, {
-    status: 200,
-    headers: {
-      'Content-Length': fileSize.toString(),
-      'Content-Type': contentType,
-      'Accept-Ranges': 'bytes',
-    },
-  });
 }

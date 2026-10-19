@@ -24,6 +24,7 @@ export interface UseLiveAgentChatOptions {
   selectedNoteId?: string;
   initialQuery?: string;
   onTitleUpdate?: (title: string) => void;
+  onConversationCreated?: (id: string, title: string) => void;
 }
 
 export function useLiveAgentChat({
@@ -31,6 +32,7 @@ export function useLiveAgentChat({
   selectedNoteId,
   initialQuery,
   onTitleUpdate,
+  onConversationCreated,
 }: UseLiveAgentChatOptions = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isThinking, setIsThinking] = useState(false);
@@ -130,7 +132,9 @@ export function useLiveAgentChat({
           if (cRes.ok) {
             const cData = await cRes.json();
             if (cData?.conversation?.id) {
-              effectiveConvoId = cData.conversation.id;
+              const newId: string = cData.conversation.id;
+              effectiveConvoId = newId;
+              onConversationCreated?.(newId, text.trim().slice(0, 40));
             }
           }
         } catch {
@@ -373,8 +377,10 @@ export function useLiveAgentChat({
   );
 
   // Auto-run query if initialQuery passed from Dashboard or Note Detail
+  const initialQueryTriggered = useRef(false);
   useEffect(() => {
-    if (initialQuery && initialQuery.trim()) {
+    if (initialQuery && initialQuery.trim() && !initialQueryTriggered.current) {
+      initialQueryTriggered.current = true;
       sendMessage(initialQuery.trim());
     }
   }, [initialQuery, sendMessage]);

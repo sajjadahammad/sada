@@ -11,6 +11,7 @@ import { Composer } from '@/features/chat/Composer';
 import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
 import { ConversationItem } from '@/types/chat';
 import { Icon } from '@/components/icons/Icon';
+import { useConversations } from '@/lib/swr';
 
 function ChatContent() {
   const searchParams = useSearchParams();
@@ -19,56 +20,48 @@ function ChatContent() {
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeConvoId, setActiveConvoId] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(true);
 
-  // Load real conversations from Supabase API
+  // SWR cached conversations
+  const { conversations: rawConvos, mutate: mutateConversations } = useConversations();
+
   useEffect(() => {
-    let isMounted = true;
-    async function loadConversations() {
-      try {
-        const res = await fetch('/api/conversations');
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.conversations) && isMounted) {
-            const mapped: ConversationItem[] = data.conversations.map(
-              (c: { id: string; title: string; updated_at?: string }) => {
-                let meta = 'Recent';
-                if (c.updated_at) {
-                  const d = new Date(c.updated_at);
-                  meta = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                }
-                return {
-                  id: c.id,
-                  title: c.title,
-                  meta,
-                  active: false,
-                };
-              }
-            );
-
-            setConversations(mapped);
-            if (mapped.length > 0) {
-              setActiveConvoId(mapped[0].id);
-            }
+    if (rawConvos.length > 0) {
+      const mapped: ConversationItem[] = rawConvos.map(
+        (c: { id: string; title: string; updated_at?: string }) => {
+          let meta = 'Recent';
+          if (c.updated_at) {
+            const d = new Date(c.updated_at);
+            meta = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           }
+          return {
+            id: c.id,
+            title: c.title,
+            meta,
+            active: false,
+          };
         }
-      } catch (err) {
-        console.warn('Failed to load conversations:', err);
-      } finally {
-        if (isMounted) setIsLoading(false);
+      );
+
+      setConversations(mapped);
+      if (mapped.length > 0 && !initialQuery && !activeConvoId) {
+        setActiveConvoId(mapped[0].id);
       }
     }
-
-    loadConversations();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  }, [rawConvos, initialQuery, activeConvoId]);
 
   const handleTitleUpdate = (newTitle: string) => {
     setConversations((prev) =>
       prev.map((c) => (c.id === activeConvoId ? { ...c, title: newTitle } : c))
     );
+  };
+
+  const handleConversationCreated = (id: string, title: string) => {
+    setActiveConvoId(id);
+    setConversations((prev) => [
+      { id, title, meta: 'Just now', active: true, live: true },
+      ...prev.map((c) => ({ ...c, active: false })),
+    ]);
+    mutateConversations();
   };
 
   const {
@@ -88,6 +81,7 @@ function ChatContent() {
     selectedNoteId,
     initialQuery,
     onTitleUpdate: handleTitleUpdate,
+    onConversationCreated: handleConversationCreated,
   });
 
   const activeConvo = conversations.find((c) => c.id === activeConvoId);
@@ -110,6 +104,7 @@ function ChatContent() {
         };
         setConversations((prev) => [newConvo, ...prev.map((c) => ({ ...c, active: false }))]);
         setActiveConvoId(newConvo.id);
+        mutateConversations();
         startNewChat();
       }
     } catch {
@@ -156,6 +151,7 @@ function ChatContent() {
         };
         setConversations((prev) => [newConvo, ...prev]);
         setActiveConvoId(cid);
+        mutateConversations();
       } catch {
         // proceed
       }

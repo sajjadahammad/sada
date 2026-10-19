@@ -13,6 +13,7 @@ import { AskSuggestionsCard } from '@/features/notes/AskSuggestionsCard';
 import { NoteItem, FolderItem } from '@/types/note';
 import { WaitingTask } from '@/types/task';
 import { useUser } from '@/lib/supabase/useUser';
+import { useNotes, useTasks } from '@/lib/swr';
 
 export default function NotesPage() {
   const router = useRouter();
@@ -20,93 +21,24 @@ export default function NotesPage() {
   const { user, signOut } = useUser();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [tasks, setTasks] = useState<WaitingTask[]>([]);
   const [isUploading, setIsUploading] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch live workspace notes and tasks from Supabase API
-  useEffect(() => {
-    async function loadWorkspace() {
-      try {
-        const [notesRes, tasksRes] = await Promise.all([
-          fetch('/api/notes'),
-          fetch('/api/tasks'),
-        ]);
+  // SWR cached workspace notes and tasks
+  const { notes, isLoading: isNotesLoading, mutate: mutateNotes } = useNotes();
+  const { tasks, isLoading: isTasksLoading, mutate: mutateTasks } = useTasks();
 
-        if (notesRes.ok) {
-          const notesData = await notesRes.json();
-          if (Array.isArray(notesData.notes)) {
-            const mappedNotes: NoteItem[] = notesData.notes.map((n: {
-              id: string;
-              title: string;
-              detected_language?: string;
-              folder?: string;
-              duration_seconds?: number;
-              text?: string;
-              created_at?: string;
-              tags?: string[];
-            }) => {
-              const isAr =
-                n.detected_language === 'ar' ||
-                n.detected_language === '[BH]' ||
-                n.detected_language === '[msa]';
-              const lang = isAr ? 'Arabic' : 'English';
-              const glyph = isAr ? 'ع' : 'EN';
-              const mins = Math.floor((n.duration_seconds || 0) / 60);
-              const secs = (n.duration_seconds || 0) % 60;
-              const durationStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-
-              let when = 'Recent';
-              if (n.created_at) {
-                const d = new Date(n.created_at);
-                when = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-              }
-
-              return {
-                id: n.id,
-                glyph,
-                title: n.title,
-                folder: n.folder || 'Recent Recordings',
-                lang,
-                duration: durationStr,
-                durationSeconds: n.duration_seconds || 0,
-                when,
-                status: 'Transcribed',
-                s: 'done' as const,
-                text: n.text,
-              };
-            });
-
-            // Use strictly real user notes — zero dummy data
-            setNotes(mappedNotes);
-          }
-        }
-
-        if (tasksRes.ok) {
-          const tasksData = await tasksRes.json();
-          if (Array.isArray(tasksData.tasks)) {
-            const liveTasks: WaitingTask[] = tasksData.tasks
-              .filter((t: { status?: string }) => t.status !== 'completed')
-              .map((t: { id: string; title: string; source_excerpt?: string }) => ({
-                id: t.id,
-                title: t.title,
-                source: t.source_excerpt || 'Voice note extraction',
-              }));
-
-            // Use strictly real tasks — zero dummy data
-            setTasks(liveTasks);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load workspace data:', err);
-      } finally {
-        setIsLoading(false);
-      }
+  const handleToggleTask = async (task: WaitingTask, isCompleted: boolean) => {
+    try {
+      await fetch('/api/tasks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: task.id, status: isCompleted ? 'completed' : 'pending' }),
+      });
+      mutateTasks();
+    } catch (err) {
+      console.warn('Failed to toggle task:', err);
     }
-
-    loadWorkspace();
-  }, []);
+  };
 
   // Compute dynamic folders from real user notes
   const dynamicFolders = useMemo<FolderItem[]>(() => {
@@ -186,6 +118,9 @@ export default function NotesPage() {
       const noteData = await noteRes.json();
       const newId = noteData?.note?.id || data.id;
 
+      // Revalidate notes in SWR cache immediately
+      await mutateNotes();
+
       if (Array.isArray(data.tasks) && data.tasks.length > 0 && newId) {
         await fetch('/api/tasks', {
           method: 'POST',
@@ -199,6 +134,9 @@ export default function NotesPage() {
             })),
           }),
         }).catch(console.warn);
+
+        // Revalidate tasks in SWR cache
+        await mutateTasks();
       }
 
       if (newId) {
@@ -321,8 +259,8 @@ export default function NotesPage() {
 
             {/* Right Information Rail */}
             <aside className="w-full lg:w-85 shrink-0 flex flex-col gap-5">
-              <WaitingOnYouCard tasks={tasks} />
-              <AskSuggestionsCard recentTitle={notes[0]?.title} />
+              <WaitingOnYouCard tasks={tasks} onToggleTask={handleToggleTask} />
+              <AskSuggestionsCard notes={notes} tasks={tasks} />
             </aside>
           </div>
         </main>

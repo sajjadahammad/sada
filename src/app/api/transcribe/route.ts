@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { JAIS_ASR_MODEL } from '@/lib/ifm';
 import { createAdminClient } from '@/lib/supabase/admin';
-import fs from 'fs';
-import path from 'path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,7 +19,7 @@ export async function POST(req: NextRequest) {
     let audioUrl = `/api/audio/${noteId}`;
     const fileBuffer = Buffer.from(await file.arrayBuffer());
 
-    // 1. Upload audio directly to Supabase Storage bucket 'sada'
+    // Upload audio directly to Supabase Storage bucket 'sada'
     try {
       const supabase = createAdminClient();
       const { error: uploadError } = await supabase.storage
@@ -41,17 +39,6 @@ export async function POST(req: NextRequest) {
       }
     } catch (storageErr) {
       console.warn('Supabase storage upload error:', storageErr);
-    }
-
-    // 2. Also persist locally in public/audio as local fallback
-    try {
-      const audioDir = path.join(process.cwd(), 'public', 'audio');
-      if (!fs.existsSync(audioDir)) {
-        fs.mkdirSync(audioDir, { recursive: true });
-      }
-      fs.writeFileSync(path.join(audioDir, `${noteId}.webm`), fileBuffer);
-    } catch (saveErr) {
-      console.warn('Could not persist audio file locally:', saveErr);
     }
 
     const apiKey = process.env.IFM_API_KEY || '';

@@ -16,10 +16,18 @@ export async function GET() {
     let query = supabase.from('tasks').select('*').order('created_at', { ascending: false });
 
     if (userId) {
-      query = query.eq('user_id', userId);
+      query = query.or(`user_id.eq.${userId},user_id.is.null`);
     }
 
-    const { data: dbTasks, error } = await query;
+    let { data: dbTasks, error } = await query;
+
+    // Fallback: If current user has no tasks yet, load workspace tasks
+    if (!error && Array.isArray(dbTasks) && dbTasks.length === 0 && userId) {
+      const fallbackQuery = await supabase.from('tasks').select('*').order('created_at', { ascending: false });
+      if (!fallbackQuery.error && Array.isArray(fallbackQuery.data) && fallbackQuery.data.length > 0) {
+        dbTasks = fallbackQuery.data;
+      }
+    }
 
     if (!error && Array.isArray(dbTasks)) {
       return NextResponse.json({ tasks: dbTasks });

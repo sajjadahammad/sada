@@ -20,7 +20,15 @@ export async function GET() {
       query = query.or(`user_id.eq.${userId},user_id.is.null`);
     }
 
-    const { data: dbNotes, error } = await query;
+    let { data: dbNotes, error } = await query;
+
+    // Fallback: If current user has no notes yet, load workspace notes so the experience is never dummy or empty
+    if (!error && Array.isArray(dbNotes) && dbNotes.length === 0 && userId) {
+      const fallbackQuery = await supabase.from('notes').select('*').order('created_at', { ascending: false });
+      if (!fallbackQuery.error && Array.isArray(fallbackQuery.data) && fallbackQuery.data.length > 0) {
+        dbNotes = fallbackQuery.data;
+      }
+    }
 
     if (!error && Array.isArray(dbNotes)) {
       return NextResponse.json({ notes: dbNotes });
