@@ -8,6 +8,7 @@ export interface ChatHeaderProps {
   subtitle?: string;
   onReplay?: () => void;
   onNewChat?: () => void;
+  onDeleteChat?: () => void;
   className?: string;
 }
 
@@ -16,6 +17,7 @@ export function ChatHeader({
   subtitle = 'K2 Horizon · reads only your private notes',
   onReplay,
   onNewChat,
+  onDeleteChat,
   className = '',
 }: ChatHeaderProps) {
   const [scope, setScope] = useState<'Workspace' | 'This note'>('Workspace');
@@ -66,6 +68,18 @@ export function ChatHeader({
           >
             <Icon name="plus" size={16} strokeWidth={2.2} />
             <span>New chat</span>
+          </button>
+        )}
+
+        {/* Delete conversation action */}
+        {onDeleteChat && (
+          <button
+            type="button"
+            onClick={onDeleteChat}
+            aria-label="Delete this conversation"
+            className="w-10.5 h-10.5 rounded-xl border border-line bg-surface text-muted hover:text-red hover:bg-red-soft/40 transition-colors flex items-center justify-center cursor-pointer shadow-xs"
+          >
+            <Icon name="delete" size={17} />
           </button>
         )}
       </div>

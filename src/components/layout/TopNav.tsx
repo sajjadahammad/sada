@@ -47,8 +47,12 @@ export function TopNav({ currentRoute = 'notes', className = '' }: TopNavProps) 
           Chat
         </Link>
         <Link
-          href="/notes#tasks"
-          className="py-2 px-3.5 rounded-xl text-body font-medium text-muted hover:text-ink hover:bg-surface-2 transition-colors"
+          href="/tasks"
+          className={`py-2 px-3.5 rounded-xl text-body font-medium transition-colors ${
+            currentRoute === 'tasks'
+              ? 'bg-accent-soft text-accent-text font-medium'
+              : 'text-muted hover:text-ink hover:bg-surface-2'
+          }`}
         >
           Tasks
         </Link>
@@ -87,6 +91,15 @@ export function TopNav({ currentRoute = 'notes', className = '' }: TopNavProps) 
                   {user?.email || 'Not signed in'}
                 </span>
               </div>
+              <div className="h-px bg-line" />
+              <Link
+                href="/settings"
+                onClick={() => setShowMenu(false)}
+                className="flex items-center gap-2 text-caption text-ink hover:text-accent-text transition-colors no-underline font-medium"
+              >
+                <Icon name="settings" size={16} />
+                <span>Settings</span>
+              </Link>
               <div className="h-px bg-line" />
               {user ? (
                 <button

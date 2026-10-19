@@ -7,10 +7,11 @@ import { NoteFilters, NoteFilterOption } from './NoteFilters';
 
 export interface NoteListProps {
   initialNotes: NoteItem[];
+  onDeleteNote?: (id: string, title: string) => void;
   className?: string;
 }
 
-export function NoteList({ initialNotes, className = '' }: NoteListProps) {
+export function NoteList({ initialNotes, onDeleteNote, className = '' }: NoteListProps) {
   const [filter, setFilter] = useState<NoteFilterOption>('All');
   const [displayCount, setDisplayCount] = useState<number>(6);
 
@@ -46,7 +47,12 @@ export function NoteList({ initialNotes, className = '' }: NoteListProps) {
       ) : (
         <div className="flex flex-col gap-3.5">
           {visibleNotes.map((note, index) => (
-            <NoteCard key={note.id} note={note} index={index} />
+            <NoteCard
+              key={note.id}
+              note={note}
+              index={index}
+              onDelete={onDeleteNote}
+            />
           ))}
         </div>
       )}

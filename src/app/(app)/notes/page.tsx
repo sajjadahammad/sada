@@ -3,29 +3,56 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AppSidebar } from '@/components/layout/AppSidebar';
-import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { WorkspaceShell } from '@/components/layout/WorkspaceShell';
 import { Icon } from '@/components/icons/Icon';
 import { HeroCard } from '@/features/notes/HeroCard';
 import { NoteList } from '@/features/notes/NoteList';
 import { WaitingOnYouCard } from '@/features/notes/WaitingOnYouCard';
 import { AskSuggestionsCard } from '@/features/notes/AskSuggestionsCard';
-import { NoteItem, FolderItem } from '@/types/note';
+import { NoteItem } from '@/types/note';
 import { WaitingTask } from '@/types/task';
-import { useUser } from '@/lib/supabase/useUser';
 import { useNotes, useTasks } from '@/lib/swr';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useWorkspaceUIStore } from '@/lib/client-store';
 
 export default function NotesPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { user, signOut } = useUser();
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+
+  // Zustand workspace store for global UI state
+  const {
+    searchQuery,
+    setSearchQuery,
+    selectedFolder,
+    setSelectedFolder,
+    selectedTag,
+    setSelectedTag,
+    clearFilters,
+  } = useWorkspaceUIStore();
 
   // SWR cached workspace notes and tasks
   const { notes, isLoading: isNotesLoading, mutate: mutateNotes } = useNotes();
   const { tasks, isLoading: isTasksLoading, mutate: mutateTasks } = useTasks();
+
+  const [noteToDelete, setNoteToDelete] = useState<{ id: string; title: string } | null>(null);
+  const [isDeletingNote, setIsDeletingNote] = useState(false);
+
+  const handleConfirmDeleteNote = async () => {
+    if (!noteToDelete) return;
+    setIsDeletingNote(true);
+    try {
+      const res = await fetch(`/api/notes/${noteToDelete.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        await mutateNotes();
+      }
+    } catch (err) {
+      console.error('Failed to delete note:', err);
+    } finally {
+      setIsDeletingNote(false);
+      setNoteToDelete(null);
+    }
+  };
 
   const handleToggleTask = async (task: WaitingTask, isCompleted: boolean) => {
     try {
@@ -39,34 +66,6 @@ export default function NotesPage() {
       console.warn('Failed to toggle task:', err);
     }
   };
-
-  // Compute dynamic folders from real user notes
-  const dynamicFolders = useMemo<FolderItem[]>(() => {
-    const counts: Record<string, number> = {};
-    notes.forEach((n) => {
-      const f = n.folder || 'Recent Recordings';
-      counts[f] = (counts[f] || 0) + 1;
-    });
-    return Object.entries(counts).map(([name, count]) => ({
-      name,
-      count,
-    }));
-  }, [notes]);
-
-  // Compute dynamic tags from real user notes
-  const dynamicTags = useMemo<string[]>(() => {
-    const tagSet = new Set<string>();
-    notes.forEach((n) => {
-      // Add language tag
-      if (n.lang) tagSet.add(n.lang.toLowerCase());
-    });
-    return Array.from(tagSet);
-  }, [notes]);
-
-  // Total recorded duration
-  const totalDuration = useMemo(() => {
-    return notes.reduce((acc, n) => acc + (n.durationSeconds || 0), 0);
-  }, [notes]);
 
   // Handle Audio File Upload
   const handleUploadClick = () => {
@@ -149,22 +148,48 @@ export default function NotesPage() {
     }
   };
 
-  // Filter notes by search query
+  // Filter notes by search query, folder, and tag from Zustand store
   const filteredNotes = useMemo(() => {
-    if (!searchQuery.trim()) return notes;
-    const q = searchQuery.toLowerCase();
-    return notes.filter(
-      (n) =>
-        n.title.toLowerCase().includes(q) ||
-        (n.text && n.text.toLowerCase().includes(q)) ||
-        (n.folder && n.folder.toLowerCase().includes(q))
-    );
-  }, [notes, searchQuery]);
+    return notes.filter((n) => {
+      if (selectedFolder && n.folder !== selectedFolder) {
+        return false;
+      }
+      if (selectedTag) {
+        const langMatch = n.lang && n.lang.toLowerCase().includes(selectedTag.toLowerCase());
+        const tagMatch =
+          Array.isArray(n.tags) &&
+          n.tags.some((t: string) => t.toLowerCase().includes(selectedTag.toLowerCase()));
+        if (!langMatch && !tagMatch) return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matches =
+          n.title.toLowerCase().includes(q) ||
+          (n.text && n.text.toLowerCase().includes(q)) ||
+          (n.folder && n.folder.toLowerCase().includes(q));
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [notes, searchQuery, selectedFolder, selectedTag]);
 
   return (
-    <div
-      data-sada="1"
-      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col md:flex-row overflow-x-hidden"
+    <WorkspaceShell
+      currentRoute="notes"
+      headerCenter={
+        <div className="relative w-full">
+          <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-muted">
+            <Icon name="search" size={18} />
+          </div>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search notes, transcripts, tags.. ابحث في ملاحظاتك"
+            className="w-full h-11 ps-10 pe-4 rounded-xl border border-line bg-surface-2 text-ink placeholder:text-muted text-body focus:outline-none focus:border-accent transition-colors"
+          />
+        </div>
+      }
     >
       {/* Hidden Audio File Input */}
       <input
@@ -176,86 +201,68 @@ export default function NotesPage() {
         aria-hidden="true"
       />
 
-      {/* Dynamic Left Sidebar */}
-      <AppSidebar
-        currentRoute="notes"
-        folders={dynamicFolders}
-        tags={dynamicTags}
-        tasksCount={tasks.length}
-        totalDurationSeconds={totalDuration}
-      />
-
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col bg-bg">
-        {/* Top Header Bar */}
-        <header className="h-18 px-7 border-b border-line flex items-center justify-between gap-5 bg-surface sticky top-0 z-30">
-          {/* Universal Search Bar */}
-          <div className="flex-1 max-w-160 relative">
-            <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-muted">
-              <Icon name="search" size={18} />
-            </div>
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search notes, transcripts, tags.. ابحث في ملاحظاتك"
-              className="w-full h-11 ps-10 pe-4 rounded-xl border border-line bg-surface-2 text-ink placeholder:text-muted text-body focus:outline-none focus:border-accent transition-colors"
-            />
-          </div>
-
-          {/* Action Tools & User Profile */}
-          <div className="flex items-center gap-3">
-            <Link
-              href="/chat"
-              className="h-10 px-4 rounded-xl border border-line bg-surface text-ink text-caption font-medium hover:bg-surface-2 transition-colors flex items-center gap-2 no-underline"
-            >
-              <Icon name="chat" size={16} />
-              <span>Ask Sada</span>
-            </Link>
-
-            <ThemeToggle />
-
-            {/* User Profile Avatar Menu */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowUserMenu((prev) => !prev)}
-                className="w-10 h-10 rounded-full bg-surface-2 border border-line text-ink flex items-center justify-center font-display font-semibold text-caption cursor-pointer hover:border-muted transition-colors"
-                aria-label="User account menu"
-              >
-                {user?.email ? user.email.slice(0, 2).toUpperCase() : 'U'}
-              </button>
-
-              {showUserMenu && (
-                <div className="absolute end-0 top-12 w-56 rounded-xl bg-surface border border-line p-2 shadow-lg flex flex-col gap-1 z-50">
-                  <div className="px-3 py-2 text-caption">
-                    <p className="m-0 font-semibold truncate">{user?.user_metadata?.full_name || 'My Account'}</p>
-                    <p className="m-0 text-micro text-muted truncate">{user?.email || 'Logged in'}</p>
-                  </div>
-                  <div className="h-px bg-line my-1" />
-                  <button
-                    type="button"
-                    onClick={() => signOut()}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg text-caption text-rec hover:bg-surface-2 transition-colors cursor-pointer w-full text-start border-0 bg-transparent"
-                  >
-                    <Icon name="close" size={16} />
-                    <span>Sign out</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Dashboard Main Scrollable Area */}
-        <main className="p-7 px-6 sm:px-10 pb-16 flex flex-col gap-7">
+      {/* Dashboard Main Scrollable Area */}
+      <main className="p-7 px-6 sm:px-10 pb-16 flex flex-col gap-7">
           {/* Hero Banner with Instant Audio Actions */}
           <HeroCard onUploadClick={handleUploadClick} isUploading={isUploading} />
+
+          {/* Active Filter Chips */}
+          {(selectedFolder || selectedTag || searchQuery) && (
+            <div className="flex items-center gap-2 flex-wrap text-caption animate-fade-up">
+              <span className="text-muted">Filtering by:</span>
+              {selectedFolder && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent-soft text-accent-text font-medium">
+                  Folder: {selectedFolder}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFolder(null)}
+                    className="hover:opacity-75 cursor-pointer border-0 bg-transparent p-0 text-current font-bold"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {selectedTag && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold-soft text-gold font-medium">
+                  Tag: {selectedTag}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag(null)}
+                    className="hover:opacity-75 cursor-pointer border-0 bg-transparent p-0 text-current font-bold"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {searchQuery && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-2 text-ink font-medium">
+                  &quot;{searchQuery}&quot;
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="hover:opacity-75 cursor-pointer border-0 bg-transparent p-0 text-current font-bold"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-micro text-muted hover:text-red hover:underline border-0 bg-transparent cursor-pointer font-medium"
+              >
+                Clear all filters
+              </button>
+            </div>
+          )}
 
           {/* Main Workspace Layout */}
           <div className="flex flex-col lg:flex-row gap-7 items-start">
             {/* Real Notes List */}
-            <NoteList initialNotes={filteredNotes} />
+            <NoteList
+              initialNotes={filteredNotes}
+              onDeleteNote={(id, title) => setNoteToDelete({ id, title })}
+            />
 
             {/* Right Information Rail */}
             <aside className="w-full lg:w-85 shrink-0 flex flex-col gap-5">
@@ -264,7 +271,17 @@ export default function NotesPage() {
             </aside>
           </div>
         </main>
-      </div>
-    </div>
+
+        <ConfirmDialog
+          isOpen={!!noteToDelete}
+          title="Delete this note?"
+          description={`"${noteToDelete?.title || 'This voice note'}" and its audio recording will be permanently deleted.`}
+          confirmLabel="Delete note"
+          variant="danger"
+          loading={isDeletingNote}
+          onConfirm={handleConfirmDeleteNote}
+          onCancel={() => setNoteToDelete(null)}
+        />
+    </WorkspaceShell>
   );
 }

@@ -17,6 +17,8 @@ export type IconName =
   | 'pause'
   | 'chevron-left'
   | 'chevron-right'
+  | 'chevron-down'
+  | 'chevron-up'
   | 'plus'
   | 'refresh'
   | 'check'
@@ -163,6 +165,18 @@ export function Icon({ name, size = 20, className = '', ...props }: IconProps) {
       return (
         <svg {...commonProps} strokeWidth={2}>
           <path d="m9 6 6 6-6 6" />
+        </svg>
+      );
+    case 'chevron-down':
+      return (
+        <svg {...commonProps} strokeWidth={2}>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      );
+    case 'chevron-up':
+      return (
+        <svg {...commonProps} strokeWidth={2}>
+          <path d="m18 15-6-6-6 6" />
         </svg>
       );
     case 'plus':

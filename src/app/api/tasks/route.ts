@@ -140,3 +140,26 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get('id');
+    if (!id) {
+      return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
+    }
+
+    try {
+      const supabase = createAdminClient();
+      await supabase.from('tasks').delete().eq('id', id);
+    } catch (dbErr) {
+      console.warn('Supabase task delete error:', dbErr);
+    }
+
+    store.deleteTask(id);
+    return NextResponse.json({ success: true, id });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

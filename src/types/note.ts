@@ -13,6 +13,7 @@ export interface NoteItem {
   s: NoteStatus;
   delay?: string;
   text?: string;
+  tags?: string[];
 }
 
 export interface FolderItem {

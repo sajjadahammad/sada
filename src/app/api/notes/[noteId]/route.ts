@@ -107,3 +107,55 @@ export async function PATCH(
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ noteId: string }> }
+) {
+  try {
+    const { noteId } = await context.params;
+
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    const userId = user?.id;
+
+    const supabase = createAdminClient();
+
+    // 1. Delete associated tasks
+    try {
+      await supabase.from('tasks').delete().eq('source_note_id', noteId);
+    } catch (e) {
+      console.warn('Delete note tasks error:', e);
+    }
+
+    // 2. Delete audio from Supabase Storage
+    try {
+      await supabase.storage.from('sada').remove([
+        `notes/${noteId}.webm`,
+        `notes/${noteId}.wav`,
+        `notes/${noteId}.m4a`,
+        `notes/${noteId}.mp3`,
+      ]);
+    } catch (e) {
+      console.warn('Delete note storage error:', e);
+    }
+
+    // 3. Delete note record
+    let query = supabase.from('notes').delete().eq('id', noteId);
+    if (userId) {
+      query = query.eq('user_id', userId);
+    }
+    const { error } = await query;
+    if (error) {
+      console.warn('Supabase delete note error:', error);
+    }
+
+    // 4. Delete from memory store
+    store.deleteNote(noteId);
+
+    return NextResponse.json({ success: true, id: noteId });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Delete failed';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

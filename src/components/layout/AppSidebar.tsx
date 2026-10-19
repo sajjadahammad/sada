@@ -32,12 +32,12 @@ export function AppSidebar({
     { label: 'Chat', href: '/chat', icon: 'chat' as const, key: 'chat' },
     {
       label: 'Tasks',
-      href: '/notes#tasks',
+      href: '/tasks',
       icon: 'tasks' as const,
       key: 'tasks',
       badge: tasksCount > 0 ? tasksCount.toString() : undefined,
     },
-    { label: 'Settings', href: '/notes#settings', icon: 'settings' as const, key: 'settings' },
+    { label: 'Settings', href: '/settings', icon: 'settings' as const, key: 'settings' },
   ];
 
   const usedMinutes = Math.ceil(totalDurationSeconds / 60);

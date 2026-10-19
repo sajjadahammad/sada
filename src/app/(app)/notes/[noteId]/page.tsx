@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { TopNav } from '@/components/layout/TopNav';
+import { WorkspaceShell } from '@/components/layout/WorkspaceShell';
 import { NoteHeader } from '@/features/transcript/NoteHeader';
 import { AudioPlayer } from '@/features/transcript/AudioPlayer';
 import { SegmentList } from '@/features/transcript/SegmentList';
@@ -12,7 +12,8 @@ import { RequestedWorkList } from '@/features/ai-panel/RequestedWorkList';
 import { Icon } from '@/components/icons/Icon';
 import { TranscriptSegment } from '@/types/transcript';
 import { RequestedWorkItem } from '@/types/task';
-import { useNote, useTasks } from '@/lib/swr';
+import { useNote, useTasks, useNotes } from '@/lib/swr';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface NoteDetailPageProps {
   params: Promise<{ noteId: string }>;
@@ -48,6 +49,10 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
   // SWR cached note and tasks
   const { note: rawNote, mutate: mutateNote } = useNote(noteId);
   const { rawTasks, mutate: mutateTasks } = useTasks();
+  const { mutate: mutateNotes } = useNotes();
+
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Populate note data from SWR cache
   useEffect(() => {
@@ -223,19 +228,37 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
     URL.revokeObjectURL(url);
   };
 
-  const handleDelete = () => {
-    if (confirm('Delete this note? This cannot be undone.')) {
-      router.push('/notes');
+  const handleConfirmDelete = async () => {
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/notes/${noteId}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        await mutateNotes();
+        router.push('/notes');
+      }
+    } catch (err) {
+      console.error('Failed to delete note:', err);
+    } finally {
+      setIsDeleting(false);
+      setShowDeleteModal(false);
     }
   };
 
   return (
-    <div
-      data-sada="1"
-      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col"
+    <WorkspaceShell
+      currentRoute="notes"
+      headerCenter={
+        <Link
+          href="/notes"
+          className="inline-flex items-center gap-2 text-caption text-muted hover:text-ink transition-colors no-underline font-medium"
+        >
+          <Icon name="back" size={16} />
+          <span>Back to all notes</span>
+        </Link>
+      }
     >
-      <TopNav currentRoute="notes" />
-
       <div className="w-full max-w-350 mx-auto box-border p-7 px-6 sm:px-10 pb-12 flex flex-col lg:flex-row gap-7 items-start">
         {/* Main Transcript Column */}
         <main className="flex-1 basis-150 min-w-0 flex flex-col gap-5">
@@ -247,7 +270,7 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
             tags={tags}
             recordedAt={recordedAt}
             onExport={handleExport}
-            onDelete={handleDelete}
+            onDelete={() => setShowDeleteModal(true)}
           />
           <AudioPlayer
             totalSeconds={totalSeconds}
@@ -298,6 +321,17 @@ export default function NoteDetailPage({ params }: NoteDetailPageProps) {
           </Link>
         </aside>
       </div>
-    </div>
+
+      <ConfirmDialog
+        isOpen={showDeleteModal}
+        title="Delete this note?"
+        description="This voice note, transcript, and associated recording will be permanently deleted. This action cannot be undone."
+        confirmLabel="Delete note"
+        variant="danger"
+        loading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setShowDeleteModal(false)}
+      />
+    </WorkspaceShell>
   );
 }

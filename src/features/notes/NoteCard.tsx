@@ -1,14 +1,23 @@
+'use client';
+
 import React from 'react';
 import Link from 'next/link';
 import { NoteItem } from '@/types/note';
+import { Icon } from '@/components/icons/Icon';
 
 export interface NoteCardProps {
   note: NoteItem;
   index?: number;
+  onDelete?: (id: string, title: string) => void;
   className?: string;
 }
 
-export function NoteCard({ note, index = 0, className = '' }: NoteCardProps) {
+export function NoteCard({
+  note,
+  index = 0,
+  onDelete,
+  className = '',
+}: NoteCardProps) {
   const statusStyles: Record<
     NoteItem['s'],
     { bg: string; fg: string; isLive: boolean }
@@ -23,25 +32,25 @@ export function NoteCard({ note, index = 0, className = '' }: NoteCardProps) {
   const delaySec = note.delay || `${(0.08 * index + 0.1).toFixed(2)}s`;
 
   return (
-    <Link
-      href={`/notes/${note.id}`}
-      className={`flex items-center gap-4 p-3.5 px-4.5 rounded-card bg-surface border border-line text-ink no-underline animate-fade-up hover:border-muted/60 transition-colors ${className}`}
+    <div
+      className={`group relative flex items-center gap-4 p-3.5 px-4.5 rounded-card bg-surface border border-line text-ink animate-fade-up hover:border-muted/60 transition-colors ${className}`}
       style={{ animationDelay: delaySec }}
     >
       {/* Arch Glyph Avatar */}
-      <div
-        className="shrink-0 w-11 h-13 rounded-t-full rounded-b-xl bg-surface-2 text-accent-text flex items-center justify-center font-display text-base font-semibold select-none"
+      <Link
+        href={`/notes/${note.id}`}
+        className="shrink-0 w-11 h-13 rounded-t-full rounded-b-xl bg-surface-2 text-accent-text flex items-center justify-center font-display text-base font-semibold select-none no-underline"
         aria-hidden="true"
       >
         {note.glyph}
-      </div>
+      </Link>
 
       {/* Main Info */}
-      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-        <div
-          dir="auto"
-          className="text-base font-medium truncate"
-        >
+      <Link
+        href={`/notes/${note.id}`}
+        className="flex-1 min-w-0 flex flex-col gap-1.5 no-underline text-ink"
+      >
+        <div dir="auto" className="text-base font-medium truncate hover:text-accent-text transition-colors">
           {note.title}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption text-muted">
@@ -50,20 +59,37 @@ export function NoteCard({ note, index = 0, className = '' }: NoteCardProps) {
           <span className="font-mono">{note.duration}</span>
           <span>{note.when}</span>
         </div>
-      </div>
+      </Link>
 
-      {/* Status Chip */}
-      <span
-        className={`shrink-0 flex items-center gap-1.5 text-micro font-medium py-1 px-3 rounded-full ${currentStatus.bg} ${currentStatus.fg}`}
-      >
-        {currentStatus.isLive && (
-          <span
-            className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-slow"
-            aria-hidden="true"
-          />
+      {/* Actions & Status */}
+      <div className="flex items-center gap-2 shrink-0">
+        <span
+          className={`flex items-center gap-1.5 text-micro font-medium py-1 px-3 rounded-full ${currentStatus.bg} ${currentStatus.fg}`}
+        >
+          {currentStatus.isLive && (
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-slow"
+              aria-hidden="true"
+            />
+          )}
+          {note.status}
+        </span>
+
+        {onDelete && (
+          <button
+            type="button"
+            aria-label={`Delete note "${note.title}"`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onDelete(note.id, note.title);
+            }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:text-red hover:bg-red-soft/40 transition-colors cursor-pointer border-0 bg-transparent opacity-70 group-hover:opacity-100"
+          >
+            <Icon name="delete" size={16} />
+          </button>
         )}
-        {note.status}
-      </span>
-    </Link>
+      </div>
+    </div>
   );
 }

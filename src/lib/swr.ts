@@ -74,6 +74,7 @@ export function mapRawNoteToItem(n: RawNote): NoteItem {
     status: 'Transcribed',
     s: 'done',
     text: n.text,
+    tags: n.tags,
   };
 }
 

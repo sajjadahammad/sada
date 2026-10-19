@@ -12,6 +12,7 @@ import { useLiveAgentChat } from '@/features/chat/useLiveAgentChat';
 import { ConversationItem } from '@/types/chat';
 import { Icon } from '@/components/icons/Icon';
 import { useConversations } from '@/lib/swr';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 function ChatContent() {
   const searchParams = useSearchParams();
@@ -20,6 +21,8 @@ function ChatContent() {
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeConvoId, setActiveConvoId] = useState<string>('');
+  const [convoToDelete, setConvoToDelete] = useState<{ id: string; title: string } | null>(null);
+  const [isDeletingConvo, setIsDeletingConvo] = useState(false);
 
   // SWR cached conversations
   const { conversations: rawConvos, mutate: mutateConversations } = useConversations();
@@ -111,6 +114,27 @@ function ChatContent() {
     { label: 'ما هي أهم النقاط في ملاحظاتي الأخيرة؟', icon: 'chat' as const },
   ];
 
+  const handleConfirmDeleteConvo = async () => {
+    if (!convoToDelete) return;
+    setIsDeletingConvo(true);
+    try {
+      const res = await fetch(`/api/conversations/${convoToDelete.id}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        if (activeConvoId === convoToDelete.id) {
+          handleNewChat();
+        }
+        await mutateConversations();
+      }
+    } catch (err) {
+      console.error('Failed to delete conversation:', err);
+    } finally {
+      setIsDeletingConvo(false);
+      setConvoToDelete(null);
+    }
+  };
+
   return (
     <div
       data-sada="1"
@@ -125,6 +149,7 @@ function ChatContent() {
         activeId={activeConvoId}
         onSelect={handleSelectConversation}
         onNewChat={handleNewChat}
+        onDelete={(id, title) => setConvoToDelete({ id, title })}
         className="hidden lg:flex"
       />
 
@@ -133,6 +158,15 @@ function ChatContent() {
         <ChatHeader
           title={activeConvo?.title || 'Chat with Sada'}
           onNewChat={handleNewChat}
+          onDeleteChat={
+            activeConvoId
+              ? () =>
+                  setConvoToDelete({
+                    id: activeConvoId,
+                    title: activeConvo?.title || 'this conversation',
+                  })
+              : undefined
+          }
         />
 
         {/* Message Stream */}
@@ -212,6 +246,17 @@ function ChatContent() {
           </div>
         </div>
       </main>
+
+      <ConfirmDialog
+        isOpen={!!convoToDelete}
+        title="Delete conversation?"
+        description={`"${convoToDelete?.title || 'This conversation'}" and all its messages will be permanently deleted.`}
+        confirmLabel="Delete chat"
+        variant="danger"
+        loading={isDeletingConvo}
+        onConfirm={handleConfirmDeleteConvo}
+        onCancel={() => setConvoToDelete(null)}
+      />
     </div>
   );
 }

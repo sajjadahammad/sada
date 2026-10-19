@@ -31,6 +31,13 @@ class WorkspaceStore {
     return note;
   }
 
+  deleteNote(id: string): boolean {
+    const index = this.notes.findIndex(n => n.id === id);
+    if (index === -1) return false;
+    this.notes.splice(index, 1);
+    return true;
+  }
+
   updateNoteMetadata(id: string, updates: { title?: string; folder?: string; tags?: string[]; summary?: string }): VoiceNote | undefined {
     const note = this.getNote(id);
     if (!note) return undefined;

@@ -55,7 +55,7 @@ export function IconRail({
 
       {/* Tasks Nav */}
       <Link
-        href="/notes#tasks"
+        href="/tasks"
         aria-label="Tasks"
         className={`w-13 h-13 rounded-2xl flex items-center justify-center transition-colors ${
           currentRoute === 'tasks'
@@ -72,9 +72,13 @@ export function IconRail({
 
         {/* Settings Nav */}
         <Link
-          href="/notes#settings"
+          href="/settings"
           aria-label="Settings"
-          className="w-13 h-13 rounded-2xl flex items-center justify-center text-hero-ink hover:bg-surface/10 transition-colors"
+          className={`w-13 h-13 rounded-2xl flex items-center justify-center transition-colors ${
+            currentRoute === 'settings'
+              ? 'bg-hero-ink text-hero-bg'
+              : 'text-hero-ink hover:bg-surface/10'
+          }`}
         >
           <Icon name="settings" size={22} />
         </Link>
