@@ -12,7 +12,6 @@ export default function ResetPasswordPage() {
   return (
     <ResetPasswordForm
       lang={lang}
-      onSubmitEmail={() => router.push('/verify-email')}
     />
   );
 }

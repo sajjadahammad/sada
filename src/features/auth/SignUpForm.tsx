@@ -35,45 +35,35 @@ export function SignUpForm({
     setErrorMsg(null);
 
     try {
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: name.trim(),
-          },
-        },
+      const res = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          name: name.trim(),
+        }),
       });
 
-      if (error) {
-        setErrorMsg(error.message);
+      const resData = await res.json();
+      if (!res.ok) {
+        setErrorMsg(resData.error || 'Sign up failed');
         setLoading(false);
         return;
       }
 
-      // Auto-confirm in development workspace so user can use app immediately
-      await fetch('/api/auth/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-
-      // Sign in automatically
+      // Immediately sign in with confirmed credentials
+      const supabase = createClient();
       const signInRes = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('sada_pending_email', email.trim());
-      }
-
       if (!signInRes.error) {
         if (onSuccess) onSuccess();
         else router.push('/notes');
       } else {
-        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}`);
+        router.push('/sign-in');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sign up failed';

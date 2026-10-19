@@ -12,7 +12,7 @@ export default function SignUpPage() {
   return (
     <SignUpForm
       lang={lang}
-      onSuccess={() => router.push('/verify-email')}
+      onSuccess={() => router.push('/notes')}
     />
   );
 }
