@@ -44,7 +44,7 @@ export function NoteCard({
         e.dataTransfer.setData(NOTE_DRAG_TYPE, note.id);
         e.dataTransfer.effectAllowed = 'move';
       }}
-      className={`group relative flex items-center gap-4 p-3.5 px-4.5 rounded-card bg-surface border border-line text-ink animate-fade-up hover:border-muted/60 transition-colors ${onMove ? 'cursor-grab active:cursor-grabbing' : ''} ${className}`}
+      className={`group relative flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-2.5 p-3.5 px-4.5 rounded-card bg-surface border border-line text-ink animate-fade-up hover:border-muted/60 transition-colors ${onMove ? 'cursor-grab active:cursor-grabbing' : ''} ${className}`}
       style={{ animationDelay: delaySec }}
     >
       {/* Arch Glyph Avatar */}
@@ -75,7 +75,7 @@ export function NoteCard({
       </Link>
 
       {/* Actions & Status */}
-      <div className="flex items-center gap-2 shrink-0 relative z-10">
+      <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0 relative z-10">
         <span
           className={`flex items-center gap-1.5 text-micro font-medium py-1 px-3 rounded-full ${currentStatus.bg} ${currentStatus.fg}`}
         >
@@ -95,7 +95,7 @@ export function NoteCard({
             value={folders.includes(note.folder) ? note.folder : ''}
             onChange={(e) => e.target.value && onMove(note.id, e.target.value)}
             onClick={(e) => e.stopPropagation()}
-            className="h-8 max-w-32 rounded-lg border border-line bg-surface-2 text-ink text-micro px-2 cursor-pointer opacity-70 group-hover:opacity-100 focus:opacity-100 focus:outline-none focus:border-accent"
+            className="h-8 min-w-0 flex-1 sm:flex-none max-w-none sm:max-w-32 rounded-lg border border-line bg-surface-2 text-ink text-micro px-2 cursor-pointer opacity-70 group-hover:opacity-100 focus:opacity-100 focus:outline-none focus:border-accent"
           >
             {!folders.includes(note.folder) && <option value="">Move to…</option>}
             {folders.map((f) => (

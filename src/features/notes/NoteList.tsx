@@ -8,13 +8,15 @@ import { Icon } from '@/components/icons/Icon';
 
 export interface NoteListProps {
   initialNotes: NoteItem[];
+  /** First load in progress: show placeholders instead of the "no notes yet" message. */
+  isLoading?: boolean;
   onDeleteNote?: (id: string, title: string) => void;
   folders?: string[];
   onMoveNote?: (id: string, folder: string) => void;
   className?: string;
 }
 
-export function NoteList({ initialNotes, onDeleteNote, folders, onMoveNote, className = '' }: NoteListProps) {
+export function NoteList({ initialNotes, isLoading = false, onDeleteNote, folders, onMoveNote, className = '' }: NoteListProps) {
   const [filter, setFilter] = useState<NoteFilterOption>('All');
   const [displayCount, setDisplayCount] = useState<number>(6);
 
@@ -40,7 +42,13 @@ export function NoteList({ initialNotes, onDeleteNote, folders, onMoveNote, clas
       </div>
 
       {/* Note Cards List */}
-      {visibleNotes.length === 0 ? (
+      {isLoading && initialNotes.length === 0 ? (
+        <div className="flex flex-col gap-3.5" aria-busy="true" aria-label="Loading notes">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-21 rounded-card bg-surface border border-line animate-pulse" />
+          ))}
+        </div>
+      ) : visibleNotes.length === 0 ? (
         <div className="flex-1 min-h-[380px] p-8 px-6 rounded-card-lg bg-surface border border-line flex flex-col items-center justify-center text-center gap-3">
           <div className="w-14 h-14 rounded-2xl bg-surface-2 text-accent flex items-center justify-center mb-1">
             <Icon name="notes" size={26} strokeWidth={1.8} />

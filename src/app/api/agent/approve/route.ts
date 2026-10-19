@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
 import { insertTasks, NewTask, saveSummary } from '@/lib/workspace';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
       throw applyErr;
     }
   } catch (err: unknown) {
-    console.error('Approval resolution error:', err);
+    logError('approval-resolution', err);
     return NextResponse.json({ error: 'Could not apply the approval. Please try again.' }, { status: 500 });
   }
 }

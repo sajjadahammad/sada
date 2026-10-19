@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserId, unauthorized } from '@/lib/auth';
 import { createFolder, deleteFolder, FolderError, listFolders, renameFolder } from '@/lib/workspace';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function fail(err: unknown, what: string) {
   if (err instanceof FolderError) return NextResponse.json({ error: err.message }, { status: err.status });
-  console.error(`Folder ${what} error:`, err);
+  logError(`folder-${what}`, err);
   return NextResponse.json({ error: `Could not ${what} the folder` }, { status: 500 });
 }
 
@@ -18,7 +19,7 @@ export async function GET() {
   try {
     return NextResponse.json({ folders: await listFolders(userId) });
   } catch (err) {
-    console.error('Folders list error:', err);
+    logError('folders-list', err);
     return NextResponse.json({ error: 'Could not load folders' }, { status: 500 });
   }
 }

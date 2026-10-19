@@ -1,5 +1,6 @@
 import { MultiServerMCPClient } from '@langchain/mcp-adapters';
-import { tool } from 'ai';
+import { jsonSchema, tool } from 'ai';
+import { logWarn } from '@/lib/log';
 import { z } from 'zod';
 
 export interface McpServerConfig {
@@ -52,9 +53,14 @@ export async function getMcpClient(): Promise<MultiServerMCPClient | null> {
     await mcpClientInstance.initializeConnections();
     return mcpClientInstance;
   } catch (err) {
-    console.warn('Failed to initialize MultiServerMCPClient:', err);
+    logWarn('mcp', 'Failed to initialize MultiServerMCPClient', { error: String(err) });
     return null;
   }
+}
+
+function toInputSchema(schema: unknown) {
+  if (schema && typeof (schema as { safeParse?: unknown }).safeParse === 'function') return schema as z.ZodTypeAny;
+  return jsonSchema((schema as Record<string, unknown>) ?? { type: 'object', properties: {} });
 }
 
 /**
@@ -75,7 +81,8 @@ export async function getAdaptedMcpTools(): Promise<Record<string, any>> {
       // Wrap LangChain MCP tool into Vercel AI SDK tool
       aiSdkTools[toolName] = tool({
         description: lcTool.description || `MCP Tool: ${toolName}`,
-        parameters: (lcTool.schema as unknown as z.ZodTypeAny) || z.object({}).passthrough(),
+        // MCP servers publish JSON Schema; LangChain may also hand back a Zod object.
+        inputSchema: toInputSchema(lcTool.schema),
         execute: async (args) => {
           try {
             const result = await lcTool.invoke(args);
@@ -88,7 +95,7 @@ export async function getAdaptedMcpTools(): Promise<Record<string, any>> {
       });
     }
   } catch (err) {
-    console.warn('Could not load MCP tools from client:', err);
+    logWarn('mcp', 'Could not load MCP tools from client', { error: String(err) });
   }
 
   return aiSdkTools;

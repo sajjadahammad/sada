@@ -32,7 +32,9 @@ export function ResetPasswordForm({
 
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/auth/callback?next=/update-password`,
+      });
       if (error) {
         setErrorMsg(error.message);
       } else {

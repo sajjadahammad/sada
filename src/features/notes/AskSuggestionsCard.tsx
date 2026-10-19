@@ -9,6 +9,7 @@ export interface AskSuggestionsCardProps {
   notes?: NoteItem[];
   tasks?: WaitingTask[];
   recentTitle?: string;
+  isLoading?: boolean;
 }
 
 export function AskSuggestionsCard({
@@ -16,6 +17,7 @@ export function AskSuggestionsCard({
   notes = [],
   tasks = [],
   recentTitle,
+  isLoading = false,
 }: AskSuggestionsCardProps) {
   const suggestions = useMemo(() => {
     // If no notes are provided, check fallback recentTitle
@@ -180,7 +182,13 @@ export function AskSuggestionsCard({
         )}
       </div>
 
-      {suggestions.length === 0 ? (
+      {isLoading && suggestions.length === 0 ? (
+        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading suggestions">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-11 rounded-xl bg-surface/60 animate-pulse" />
+          ))}
+        </div>
+      ) : suggestions.length === 0 ? (
         <div className="py-5 px-3 rounded-xl bg-surface/60 border border-line/60 flex flex-col items-center justify-center text-center gap-2">
           <Icon name="chat" size={20} className="text-accent" />
           <div className="flex flex-col gap-0.5">

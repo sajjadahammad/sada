@@ -195,3 +195,94 @@ update public.notes set user_id = (select id from auth.users where email = 'demo
   where user_id is null and id in ('note_ar_01', 'note_en_02', 'note_ar_03');
 update public.tasks set user_id = (select id from auth.users where email = 'demo@sada.studio' limit 1)
   where user_id is null and id = 'task_101';
+
+-- 7. Usage limits shared by every server instance (rate limit, concurrent runs, daily token quota).
+-- Service-role only: RLS is on with no policies, and the functions are not executable by anon/authenticated.
+create table if not exists public.rate_limits (
+  key text not null,
+  window_start timestamptz not null,
+  count int not null default 0,
+  primary key (key, window_start)
+);
+
+create table if not exists public.active_runs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  expires_at timestamptz not null
+);
+create index if not exists active_runs_user_idx on public.active_runs (user_id);
+
+create table if not exists public.usage_daily (
+  user_id uuid not null,
+  day date not null default ((now() at time zone 'utc')::date),
+  tokens bigint not null default 0,
+  primary key (user_id, day)
+);
+
+alter table public.rate_limits enable row level security;
+alter table public.active_runs enable row level security;
+alter table public.usage_daily enable row level security;
+
+-- Fixed-window counter. Returns true while the caller is within p_limit for the current window.
+create or replace function public.check_rate_limit(p_key text, p_limit int, p_window_seconds int)
+returns boolean language plpgsql as $$
+declare
+  w timestamptz := to_timestamp(floor(extract(epoch from now()) / p_window_seconds) * p_window_seconds);
+  c int;
+begin
+  insert into public.rate_limits (key, window_start, count) values (p_key, w, 1)
+  on conflict (key, window_start) do update set count = public.rate_limits.count + 1
+  returning count into c;
+  if random() < 0.01 then
+    delete from public.rate_limits where window_start < now() - interval '1 day';
+  end if;
+  return c <= p_limit;
+end $$;
+
+-- Lease a concurrent-run slot; returns null when the user already has p_max. Leases expire on their own.
+create or replace function public.acquire_run(p_user uuid, p_max int, p_ttl_seconds int)
+returns uuid language plpgsql as $$
+declare
+  n int;
+  rid uuid;
+begin
+  perform pg_advisory_xact_lock(hashtext(p_user::text));
+  delete from public.active_runs where user_id = p_user and expires_at < now();
+  select count(*) into n from public.active_runs where user_id = p_user;
+  if n >= p_max then
+    return null;
+  end if;
+  insert into public.active_runs (user_id, expires_at)
+  values (p_user, now() + make_interval(secs => p_ttl_seconds))
+  returning id into rid;
+  return rid;
+end $$;
+
+create or replace function public.release_run(p_id uuid)
+returns void language sql as $$
+  delete from public.active_runs where id = p_id;
+$$;
+
+create or replace function public.add_usage(p_user uuid, p_tokens bigint)
+returns void language sql as $$
+  insert into public.usage_daily (user_id, tokens) values (p_user, p_tokens)
+  on conflict (user_id, day) do update set tokens = public.usage_daily.tokens + excluded.tokens;
+$$;
+
+create or replace function public.get_usage(p_user uuid)
+returns table (user_tokens bigint, total_tokens bigint) language sql stable as $$
+  select
+    coalesce((select tokens from public.usage_daily where user_id = p_user and day = (now() at time zone 'utc')::date), 0),
+    coalesce((select sum(tokens) from public.usage_daily where day = (now() at time zone 'utc')::date), 0)::bigint;
+$$;
+
+revoke all on function public.check_rate_limit(text, int, int) from public, anon, authenticated;
+revoke all on function public.acquire_run(uuid, int, int) from public, anon, authenticated;
+revoke all on function public.release_run(uuid) from public, anon, authenticated;
+revoke all on function public.add_usage(uuid, bigint) from public, anon, authenticated;
+revoke all on function public.get_usage(uuid) from public, anon, authenticated;
+grant execute on function public.check_rate_limit(text, int, int) to service_role;
+grant execute on function public.acquire_run(uuid, int, int) to service_role;
+grant execute on function public.release_run(uuid) to service_role;
+grant execute on function public.add_usage(uuid, bigint) to service_role;
+grant execute on function public.get_usage(uuid) to service_role;

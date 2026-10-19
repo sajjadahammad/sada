@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, unauthorized } from '@/lib/auth';
 import { newId } from '@/lib/workspace';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,7 @@ export async function GET() {
     .order('updated_at', { ascending: false });
 
   if (error) {
-    console.error('Conversations fetch error:', error);
+    logError('conversations-fetch', error);
     return NextResponse.json({ error: 'Could not load conversations' }, { status: 500 });
   }
   return NextResponse.json({ conversations: data ?? [] });
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
     if (error) throw new Error(error.message);
     return NextResponse.json({ conversation: data });
   } catch (err: unknown) {
-    console.error('Conversation create error:', err);
+    logError('conversation-create', err);
     return NextResponse.json({ error: 'Could not create the conversation' }, { status: 500 });
   }
 }

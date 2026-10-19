@@ -3,10 +3,14 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { mutate } from 'swr';
+import useSWRMutation from 'swr/mutation';
 import { KhatamStar } from '@/components/brand/KhatamStar';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
 import { createClient } from '@/lib/supabase/client';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface SignUpFormProps {
   lang?: SupportedLanguage;
@@ -25,51 +29,60 @@ export function SignUpForm({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const ar = lang === 'ar';
+
+  // Sign-up is a mutation: Supabase emails a confirmation link and the account stays unusable until it is clicked.
+  const { trigger: signUpRequest, isMutating: loading } = useSWRMutation(
+    'supabase/sign-up',
+    async (_key: string, { arg }: { arg: { email: string; password: string; name: string } }) => {
+      const { data, error } = await createClient().auth.signUp({
+        email: arg.email,
+        password: arg.password,
+        options: {
+          data: { full_name: arg.name },
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) throw error;
+      return { signedIn: !!data.session };
+    }
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
-    setLoading(true);
     setErrorMsg(null);
 
+    const cleanEmail = email.trim();
+    if (!EMAIL_RE.test(cleanEmail)) {
+      return setErrorMsg(ar ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'Enter a valid email address.');
+    }
+    if (password.length < 8 || password.length > 128) {
+      return setErrorMsg(ar ? 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.' : 'Password must be at least 8 characters.');
+    }
+
     try {
-      const res = await fetch('/api/auth/signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim(),
-          password,
-          name: name.trim(),
-        }),
-      });
+      const { signedIn } = await signUpRequest({ email: cleanEmail, password, name: name.trim().slice(0, 100) });
+      await mutate(() => true, undefined, { revalidate: false });
 
-      const resData = await res.json();
-      if (!res.ok) {
-        setErrorMsg(resData.error || 'Sign up failed');
-        setLoading(false);
-        return;
-      }
-
-      // Immediately sign in with confirmed credentials
-      const supabase = createClient();
-      const signInRes = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-
-      if (!signInRes.error) {
+      if (signedIn) {
+        // Only when the project has email confirmation switched off.
         if (onSuccess) onSuccess();
         else router.push('/notes');
       } else {
-        router.push('/sign-in');
+        // Same screen whether or not the address already has an account, so it can't be used to probe for users.
+        router.push(`/verify-email?email=${encodeURIComponent(cleanEmail)}`);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sign up failed';
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
+      const e2 = err as { code?: string; status?: number; message?: string };
+      if (e2?.status === 429 || /rate limit/i.test(`${e2?.code} ${e2?.message}`)) {
+        setErrorMsg(ar ? 'محاولات كثيرة. انتظر قليلاً ثم أعد المحاولة.' : 'Too many attempts. Please wait a bit and try again.');
+      } else if (e2?.code === 'weak_password') {
+        setErrorMsg(e2.message || (ar ? 'كلمة المرور ضعيفة.' : 'That password is too weak.'));
+      } else {
+        setErrorMsg(ar ? 'تعذّر إنشاء الحساب. حاول مرة أخرى.' : 'Could not create the account. Please try again.');
+      }
     }
   };
 

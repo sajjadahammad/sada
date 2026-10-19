@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { mutate } from 'swr';
@@ -67,6 +67,31 @@ export function SignInForm({
   const [showPw, setShowPw] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showDemoToast, setShowDemoToast] = useState(true);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
+
+  // /auth/callback sends people back here when an emailed link is expired or already used.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('error') === 'link') {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'انتهت صلاحية رابط البريد أو تم استخدامه. اطلب رابطاً جديداً.'
+          : 'That email link has expired or was already used. Request a new one.'
+      );
+    }
+  }, [lang]);
+
+  const { trigger: resendConfirmation, isMutating: resending } = useSWRMutation(
+    'supabase/resend-confirmation',
+    async (_key: string, { arg }: { arg: string }) => {
+      const { error } = await createClient().auth.resend({
+        type: 'signup',
+        email: arg,
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      });
+      if (error) throw error;
+    }
+  );
 
   // Sign-in is a mutation, not a cached read: useSWRMutation gives us trigger() and an in-flight flag.
   const { trigger: signInRequest, isMutating: loading } = useSWRMutation(
@@ -80,6 +105,8 @@ export function SignInForm({
   const signIn = async (credentials: Credentials, isDemo = false) => {
     if (loading) return;
     setErrorMsg(null);
+    setUnconfirmedEmail(null);
+    setResent(false);
 
     try {
       await signInRequest(credentials);
@@ -92,6 +119,7 @@ export function SignInForm({
     } catch (err: unknown) {
       const e = err as { code?: string; status?: number; message?: string };
       setErrorMsg(describeSignInError(e ?? {}, lang, isDemo));
+      if (e?.code === 'email_not_confirmed') setUnconfirmedEmail(credentials.email);
       // A wrong password is retried from scratch: clear it and put the cursor back in the field.
       setPassword('');
       passwordRef.current?.focus();
@@ -199,6 +227,24 @@ export function SignInForm({
           </div>
         )}
 
+        {unconfirmedEmail && (
+          <button
+            type="button"
+            disabled={resending || resent}
+            onClick={async () => {
+              try {
+                await resendConfirmation(unconfirmedEmail);
+                setResent(true);
+              } catch {
+                setErrorMsg(lang === 'ar' ? 'تعذّر إرسال الرابط. حاول مرة أخرى.' : 'Could not send the link. Please try again.');
+              }
+            }}
+            className="self-start border-0 bg-transparent p-0 text-caption text-accent-text cursor-pointer hover:underline disabled:opacity-60 disabled:no-underline"
+          >
+            {resent ? s.sent : s.resend}
+          </button>
+        )}
+
         {/* Submit Button */}
         <button
           type="submit"
@@ -240,7 +286,7 @@ export function SignInForm({
         <aside
           role="region"
           aria-label="Demo account credentials"
-          className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 max-w-sm w-[calc(100vw-2.5rem)] sm:w-96 rounded-2xl bg-surface/95 backdrop-blur-md border border-accent/40 shadow-2xl p-4 z-50 animate-fade-up flex flex-col gap-3"
+          className="relative mt-2 w-full rounded-2xl bg-surface/95 backdrop-blur-md border border-accent/40 shadow-2xl p-4 z-50 animate-fade-up flex flex-col gap-3"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">

@@ -3,6 +3,8 @@ import { IFM_API_KEY, IFM_BASE_URL, JAIS_ASR_MODEL, K2_CHAT_MODEL } from '@/lib/
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
 import { newId } from '@/lib/workspace';
+import { logError, logWarn } from '@/lib/log';
+import { addUsage, checkQuota, checkRateLimit, getUsageToday } from '@/lib/limits';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +18,7 @@ interface ExtractedTask {
   source_excerpt?: string;
 }
 
-async function summarize(transcript: string): Promise<{ summary: string; tasks: ExtractedTask[] }> {
+async function summarize(transcript: string): Promise<{ summary: string; tasks: ExtractedTask[]; tokens?: number }> {
   const fallback = { summary: transcript, tasks: [] as ExtractedTask[] };
   try {
     const res = await fetch(`${IFM_BASE_URL}/chat/completions`, {
@@ -40,15 +42,18 @@ async function summarize(transcript: string): Promise<{ summary: string; tasks: 
     });
     if (!res.ok) return fallback;
 
-    const raw: string = (await res.json()).choices?.[0]?.message?.content || '';
+    const payload = await res.json();
+    const tokens: number | undefined = payload.usage?.total_tokens;
+    const raw: string = payload.choices?.[0]?.message?.content || '';
     const clean = raw.replace(/```json/gi, '').replace(/```/g, '');
     const start = clean.indexOf('{');
     const end = clean.lastIndexOf('}');
-    if (start === -1 || end === -1) return fallback;
+    if (start === -1 || end === -1) return { ...fallback, tokens };
 
     const parsed = JSON.parse(clean.slice(start, end + 1));
     const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
     return {
+      tokens,
       summary: str(parsed.summary, 1000) ?? transcript,
       tasks: (Array.isArray(parsed.tasks) ? parsed.tasks : [])
         .map((t: Record<string, unknown>) => ({
@@ -60,7 +65,7 @@ async function summarize(transcript: string): Promise<{ summary: string; tasks: 
         .slice(0, 20),
     };
   } catch (err) {
-    console.warn('AI summary extraction failed:', err);
+    logWarn('transcribe', 'AI summary extraction failed', { error: String(err) });
     return fallback;
   }
 }
@@ -68,6 +73,12 @@ async function summarize(transcript: string): Promise<{ summary: string; tasks: 
 export async function POST(req: NextRequest) {
   const userId = await getUserId();
   if (!userId) return unauthorized();
+
+  if (!(await checkRateLimit(`transcribe:${userId}`, 10, 60))) {
+    return NextResponse.json({ error: 'Too many recordings at once. Please wait a moment.' }, { status: 429 });
+  }
+  const verdict = checkQuota(await getUsageToday(userId));
+  if (!verdict.ok) return NextResponse.json({ error: verdict.message, code: verdict.code }, { status: 429 });
 
   try {
     const formData = await req.formData();
@@ -117,7 +128,7 @@ export async function POST(req: NextRequest) {
 
     // Never invent a transcript: a fake note would later be quoted by the agent as fact.
     if (!asr.ok) {
-      console.error('IFM Jais-ASR error:', asr.status, await asr.text().catch(() => ''));
+      logError('transcribe-asr', new Error(`IFM Jais-ASR returned ${asr.status}`), { body: (await asr.text().catch(() => '')).slice(0, 300) });
       return NextResponse.json(
         { error: asr.status === 429 ? 'Transcription is at its usage limit. Try again later.' : 'Transcription failed. Please try again.' },
         { status: 502 }
@@ -152,10 +163,11 @@ export async function POST(req: NextRequest) {
           contentType: 'audio/webm',
           upsert: true,
         });
-      if (uploadError) console.warn('Supabase storage upload error:', uploadError.message);
+      if (uploadError) logWarn('transcribe', 'Supabase storage upload failed', { error: uploadError.message });
     }
 
-    const { summary, tasks } = persist ? await summarize(text) : { summary: text, tasks: [] };
+    const { summary, tasks, tokens } = persist ? await summarize(text) : { summary: text, tasks: [], tokens: undefined };
+    await addUsage(userId, tokens);
 
     return NextResponse.json({
       id: noteId,
@@ -169,7 +181,7 @@ export async function POST(req: NextRequest) {
       audio_url: `/api/audio/${noteId}`,
     });
   } catch (err: unknown) {
-    console.error('Transcription route error:', err);
+    logError('transcription-route', err);
     return NextResponse.json({ error: 'Transcription failed. Please try again.' }, { status: 500 });
   }
 }

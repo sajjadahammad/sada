@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ noteId:
 
     return new Response(buffer, { status: 200, headers: { ...headers, 'Content-Length': String(fileSize) } });
   } catch (err) {
-    console.error('Audio stream error:', err);
+    logError('audio-stream', err);
     return NextResponse.json({ error: 'Storage streaming error' }, { status: 500 });
   }
 }

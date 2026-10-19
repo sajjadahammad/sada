@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
 import { listNotes, newId } from '@/lib/workspace';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,7 @@ export async function GET() {
   try {
     return NextResponse.json({ notes: await listNotes(userId) });
   } catch (err) {
-    console.error('Notes fetch error:', err);
+    logError('notes-fetch', err);
     return NextResponse.json({ error: 'Could not load notes' }, { status: 500 });
   }
 }
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
     if (error) throw new Error(error.message);
     return NextResponse.json({ note: saved });
   } catch (err: unknown) {
-    console.error('Note save error:', err);
+    logError('note-save', err);
     return NextResponse.json({ error: 'Could not save the note' }, { status: 500 });
   }
 }

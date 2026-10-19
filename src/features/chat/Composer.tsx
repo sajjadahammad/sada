@@ -174,7 +174,7 @@ export function Composer({
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask about your notes… or tap mic to speak اسأل عن ملاحظاتك"
+              placeholder="Ask about your notes…"
               className="flex-1 min-w-0 border-0 resize-none bg-transparent text-body leading-normal text-ink outline-none py-2 placeholder:text-muted"
             />
           )}

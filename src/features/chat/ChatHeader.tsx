@@ -12,6 +12,8 @@ export interface ChatHeaderProps {
   onReplay?: () => void;
   onNewChat?: () => void;
   onDeleteChat?: () => void;
+  /** Opens the conversation list on screens too narrow to show it beside the chat. */
+  onOpenConversations?: () => void;
   className?: string;
 }
 
@@ -21,6 +23,7 @@ export function ChatHeader({
   onReplay,
   onNewChat,
   onDeleteChat,
+  onOpenConversations,
   className = '',
 }: ChatHeaderProps) {
   const selectedModelId = useWorkspaceUIStore((s) => s.selectedModel);
@@ -29,30 +32,44 @@ export function ChatHeader({
 
   return (
     <header
-      className={`sticky top-0 z-30 shrink-0 flex flex-wrap items-center justify-between gap-3 p-4.5 px-9 border-b border-line bg-surface/95 backdrop-blur-md select-none ${className}`}
+      className={`sticky top-0 z-30 shrink-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 p-3 px-4 sm:p-4.5 sm:px-9 border-b border-line bg-surface/95 backdrop-blur-md select-none ${className}`}
     >
-      <div className="flex flex-col gap-0.5">
-        <h1 className="m-0 font-display font-semibold text-headline">
-          {title}
-        </h1>
-        <span className="text-caption text-muted">
-          {effectiveSubtitle}
-        </span>
+      {/* Title row: one line on a phone, the actions drop to their own row below */}
+      <div className="flex items-center gap-2.5 min-w-0 basis-full sm:basis-0 sm:flex-1">
+        {onOpenConversations && (
+          <button
+            type="button"
+            onClick={onOpenConversations}
+            aria-label="Open conversations"
+            className="lg:hidden w-10.5 h-10.5 shrink-0 rounded-xl border border-line bg-surface text-ink flex items-center justify-center cursor-pointer hover:bg-surface-2 transition-colors shadow-xs"
+          >
+            <Icon name="chat" size={18} />
+          </button>
+        )}
+        <div className="flex flex-col gap-0.5 min-w-0">
+          <h1 dir="auto" className="m-0 font-display font-semibold text-headline truncate">
+            {title}
+          </h1>
+          <span className="hidden sm:block text-caption text-muted truncate">{effectiveSubtitle}</span>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
         {/* IFM Model Selector */}
         <ModelSelector />
+
+        <span className="flex-1 sm:hidden" />
 
         {/* New chat action */}
         {onNewChat && (
           <button
             type="button"
             onClick={onNewChat}
-            className="flex items-center gap-1.5 h-10.5 px-3.5 rounded-xl border border-line bg-surface text-ink text-caption font-semibold hover:bg-surface-2 transition-colors cursor-pointer shadow-xs"
+            aria-label="New chat"
+            className="flex items-center justify-center gap-1.5 h-10.5 w-10.5 sm:w-auto sm:px-3.5 rounded-xl border border-line bg-surface text-ink text-caption font-semibold hover:bg-surface-2 transition-colors cursor-pointer shadow-xs"
           >
             <Icon name="plus" size={16} strokeWidth={2.2} />
-            <span>New chat</span>
+            <span className="hidden sm:inline">New chat</span>
           </button>
         )}
 

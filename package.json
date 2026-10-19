@@ -6,16 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "mcp": "tsx bin/mcp-server.ts"
+    "mcp": "tsx bin/mcp-server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^1.1.0",
+    "@ai-sdk/openai-compatible": "^3.0.71",
     "@langchain/core": "^1.2.18",
     "@langchain/mcp-adapters": "^2.0.1",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "@sentry/nextjs": "^11.8.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
-    "ai": "^4.1.0",
+    "ai": "^7.0.143",
     "clsx": "^2.1.1",
     "dotenv": "^16.4.7",
     "lucide-react": "^0.469.0",
@@ -30,6 +34,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.10",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
@@ -38,6 +43,8 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5.7.2"
-  }
+    "typescript": "^5.7.2",
+    "vitest": "^5.0.5"
+  },
+  "packageManager": "pnpm@9.14.2"
 }

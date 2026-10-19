@@ -9,6 +9,8 @@ import { UserMessage } from '@/features/chat/UserMessage';
 import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
 import { ChatError } from '@/features/chat/ChatError';
+import { ConversationDrawer } from '@/features/chat/ConversationDrawer';
+import { MobileTabBar } from '@/components/layout/MobileTabBar';
 import { useLiveAgentChat, useRunningChats } from '@/features/chat/useLiveAgentChat';
 import { forgetChat } from '@/features/chat/chat-store';
 import { ConversationItem } from '@/types/chat';
@@ -25,6 +27,7 @@ function ChatContent() {
   const [activeConvoId, setActiveConvoId] = useState<string>('');
   const [convoToDelete, setConvoToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isDeletingConvo, setIsDeletingConvo] = useState(false);
+  const [showConvos, setShowConvos] = useState(false);
 
   const hasInitializedRef = useRef(false);
 
@@ -160,7 +163,7 @@ function ChatContent() {
   return (
     <div
       data-sada="1"
-      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col md:flex-row overflow-x-hidden"
+      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col md:flex-row overflow-x-hidden pb-18 md:pb-0"
     >
       {/* 84px Hero Icon Rail */}
       <IconRail currentRoute="chat" className="hidden md:flex" />
@@ -180,6 +183,7 @@ function ChatContent() {
         <ChatHeader
           title={activeConvo?.title || 'Chat with Sada'}
           onNewChat={handleNewChat}
+          onOpenConversations={() => setShowConvos(true)}
           onDeleteChat={
             activeConvoId
               ? () =>
@@ -270,6 +274,27 @@ function ChatContent() {
           </div>
         </div>
       </main>
+
+      <ConversationDrawer open={showConvos} onClose={() => setShowConvos(false)}>
+        <ConversationList
+          conversations={conversations.map((c) => ({ ...c, live: running.includes(c.id) }))}
+          activeId={activeConvoId}
+          onSelect={(id) => {
+            handleSelectConversation(id);
+            setShowConvos(false);
+          }}
+          onNewChat={() => {
+            handleNewChat();
+            setShowConvos(false);
+          }}
+          onDelete={(id, title) => {
+            setShowConvos(false);
+            setConvoToDelete({ id, title });
+          }}
+        />
+      </ConversationDrawer>
+
+      <MobileTabBar currentRoute="chat" />
 
       <ConfirmDialog
         isOpen={!!convoToDelete}

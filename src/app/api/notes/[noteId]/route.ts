@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
 import { cleanFolderName, getNote } from '@/lib/workspace';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ export async function GET(_req: NextRequest, context: Ctx) {
     if (!note) return NextResponse.json({ error: 'Note not found' }, { status: 404 });
     return NextResponse.json({ note: { ...note, audio_url: `/api/audio/${note.id}` } });
   } catch (err) {
-    console.error('Note fetch error:', err);
+    logError('note-fetch', err);
     return NextResponse.json({ error: 'Could not load the note' }, { status: 500 });
   }
 }
@@ -57,7 +58,7 @@ export async function PATCH(req: NextRequest, context: Ctx) {
     if (!data) return NextResponse.json({ error: 'Note not found' }, { status: 404 });
     return NextResponse.json({ note: data });
   } catch (err: unknown) {
-    console.error('Note update error:', err);
+    logError('note-update', err);
     return NextResponse.json({ error: 'Update failed' }, { status: 500 });
   }
 }
@@ -89,7 +90,7 @@ export async function DELETE(_req: NextRequest, context: Ctx) {
 
     return NextResponse.json({ success: true, id: noteId });
   } catch (err: unknown) {
-    console.error('Note delete error:', err);
+    logError('note-delete', err);
     return NextResponse.json({ error: 'Delete failed' }, { status: 500 });
   }
 }

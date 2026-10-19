@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { mutate as mutateGlobal } from 'swr';
 import type { AgentStepProps } from './AgentStep';
-import type { ProposedTaskItem, ApprovalDecision } from '@/types/chat';
+import { toLiveApproval, type LiveApproval } from '@/lib/chat-shapes';
 import type { PendingApproval } from '@/lib/types';
 
 // Chat state is keyed by conversation id, the same model as `useChat({ id })` in the AI SDK and
@@ -24,11 +24,7 @@ export type RunStatus = 'ready' | 'submitted' | 'streaming' | 'error';
 
 type Citation = { noteId: string; title: string };
 
-export interface LiveApproval {
-  id: string;
-  proposed: ProposedTaskItem[];
-  decision: ApprovalDecision;
-}
+export type { LiveApproval };
 
 export interface ChatMessage {
   id: string;
@@ -124,20 +120,6 @@ export function forgetChat(key: string) {
 
 const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-const toLiveApproval = (a: PendingApproval): LiveApproval => ({
-  id: a.id,
-  decision: 'pending',
-  proposed:
-    a.actionType === 'save_summary'
-      ? [{ kind: 'summary', title: a.details.summary, due: '', src: a.details.noteTitle || a.details.noteId }]
-      : (a.details?.tasks ?? []).map((t, idx) => ({
-          title: t.title,
-          due: t.due_date ? `«${t.due_date}»` : 'Not specified',
-          src: t.source_note_id || 'Voice note',
-          delay: `${(0.1 * idx + 0.15).toFixed(2)}s`,
-        })),
-});
-
 export interface RunOptions {
   conversationId?: string;
   text: string;
@@ -217,14 +199,7 @@ export async function runChat(opts: RunOptions) {
     }
     controllers.set(key, controller);
 
-    if (persistId) {
-      fetch(`/api/conversations/${persistId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: 'user', content: text, meta: userMsg.meta }),
-      }).catch(console.warn);
-      if (wasEmpty && stillOnThisChat) opts.onTitleUpdate?.(text.slice(0, 40));
-    }
+    if (persistId && wasEmpty && stillOnThisChat) opts.onTitleUpdate?.(text.slice(0, 40));
 
     const res = await fetch('/api/agent/chat', {
       method: 'POST',
@@ -233,7 +208,7 @@ export async function runChat(opts: RunOptions) {
         messages: history,
         selectedNoteId: opts.selectedNoteId,
         conversationId: persistId,
-        stream: true,
+        userMeta: userMsg.meta,
         model: opts.model,
       }),
       signal: controller.signal,
@@ -249,6 +224,7 @@ export async function runChat(opts: RunOptions) {
     let buffer = '';
     let reasoning = '';
     let finished = false;
+    let saved = true;
     let approval: LiveApproval | null = null;
     let citations: Citation[] = [];
     const stepMap = new Map<string, AgentStepProps>();
@@ -285,6 +261,7 @@ export async function runChat(opts: RunOptions) {
           break;
         case 'finish':
           finished = true;
+          saved = event.saved !== false;
           reasoning = (event.reasoning as string) || '';
           if (!accumulatedText) accumulatedText = (event.fullText as string) || '';
           break;
@@ -341,7 +318,8 @@ export async function runChat(opts: RunOptions) {
       citations: [],
       approval: null,
     }));
-    persistAssistant(persistId, assistantMsg, accumulatedText || 'Task proposal');
+    // The server already saved the answer; only warn if it could not.
+    if (!saved) patchFn({ error: 'The answer is shown here but could not be saved to your history.' });
   } catch (err: unknown) {
     if (controller.signal.aborted) {
       // The user pressed Stop: keep what was written so far, like useChat's stop().
@@ -355,7 +333,6 @@ export async function runChat(opts: RunOptions) {
           model: opts.model,
         };
         patchFn((s) => ({ messages: [...s.messages, stopped] }));
-        persistAssistant(persistId, stopped, accumulatedText);
       }
       patchFn({ status: 'ready', streamingText: '', steps: [], citations: [], approval: null });
     } else {
@@ -371,24 +348,6 @@ export async function runChat(opts: RunOptions) {
   } finally {
     controllers.delete(key);
   }
-}
-
-function persistAssistant(conversationId: string | undefined, m: ChatMessage, content: string) {
-  if (!conversationId) return;
-  fetch(`/api/conversations/${conversationId}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      role: 'assistant',
-      content,
-      meta: m.meta,
-      steps: m.steps,
-      citations: m.citations,
-      approval: m.approval,
-      reasoning: m.reasoning,
-      model: m.model,
-    }),
-  }).catch(console.warn);
 }
 
 /** Approve or reject a proposal, wherever it lives (any conversation, live or already saved). */

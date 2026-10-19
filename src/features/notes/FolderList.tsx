@@ -16,7 +16,7 @@ export interface FolderListProps {
 
 export function FolderList({ className = '' }: FolderListProps) {
   const { selectedFolder, setSelectedFolder } = useWorkspaceUIStore();
-  const { folders } = useFolders();
+  const { folders, isLoading: foldersLoading } = useFolders();
   const { rawNotes } = useNotes();
   const { create, rename, remove } = useFolderActions();
   const moveNote = useMoveNote();
@@ -150,7 +150,7 @@ export function FolderList({ className = '' }: FolderListProps) {
         </button>
       </div>
 
-      {folders.length === 0 && !creating && (
+      {folders.length === 0 && !creating && !foldersLoading && (
         <p className="m-0 px-3.5 py-1 text-micro text-muted">No folders yet. Tap + to create one.</p>
       )}
 

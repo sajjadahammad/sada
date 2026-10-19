@@ -142,3 +142,10 @@ html, body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Arabic in the display face (Reem Kufi) has a very narrow word space, so headings read as one long word. */
+:lang(ar) .font-display,
+[lang='ar'] .font-display,
+[dir='rtl'] .font-display {
+  word-spacing: 0.2em;
+}

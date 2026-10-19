@@ -6,12 +6,14 @@ import { Icon } from '@/components/icons/Icon';
 
 export interface WaitingOnYouCardProps {
   tasks: WaitingTask[];
+  isLoading?: boolean;
   onToggleTask?: (task: WaitingTask, isCompleted: boolean) => void;
   className?: string;
 }
 
 export function WaitingOnYouCard({
   tasks,
+  isLoading = false,
   onToggleTask,
   className = '',
 }: WaitingOnYouCardProps) {
@@ -42,11 +44,17 @@ export function WaitingOnYouCard({
           Waiting on you
         </h2>
         <span className="text-micro px-2.5 py-0.5 rounded-full bg-gold-soft text-gold font-medium">
-          {remainingCount} {remainingCount === 1 ? 'task' : 'tasks'}
+          {isLoading ? '…' : `${remainingCount} ${remainingCount === 1 ? 'task' : 'tasks'}`}
         </span>
       </div>
 
-      {tasks.length === 0 ? (
+      {isLoading && tasks.length === 0 ? (
+        <div className="flex flex-col gap-2.5" aria-busy="true" aria-label="Loading tasks">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-9 rounded-lg bg-surface-2 animate-pulse" />
+          ))}
+        </div>
+      ) : tasks.length === 0 ? (
         <div className="py-6 text-center text-caption text-muted flex flex-col items-center justify-center gap-1">
           <Icon name="check" size={20} className="text-accent mb-1" />
           <p className="m-0 font-medium">All caught up!</p>

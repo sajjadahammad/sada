@@ -9,6 +9,8 @@ import { UserMessage } from '@/features/chat/UserMessage';
 import { AssistantMessage } from '@/features/chat/AssistantMessage';
 import { Composer } from '@/features/chat/Composer';
 import { ChatError } from '@/features/chat/ChatError';
+import { ConversationDrawer } from '@/features/chat/ConversationDrawer';
+import { MobileTabBar } from '@/components/layout/MobileTabBar';
 import { useLiveAgentChat, useRunningChats } from '@/features/chat/useLiveAgentChat';
 import { ConversationItem } from '@/types/chat';
 import { Icon } from '@/components/icons/Icon';
@@ -22,6 +24,7 @@ function ConversationDetailContent() {
   const selectedNoteId = searchParams.get('noteId') || '';
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [showConvos, setShowConvos] = useState(false);
 
   // Fetch real conversations from Supabase API
   useEffect(() => {
@@ -126,7 +129,7 @@ function ConversationDetailContent() {
   return (
     <div
       data-sada="1"
-      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col md:flex-row overflow-x-hidden"
+      className="w-full min-h-screen bg-bg text-ink font-ui flex flex-col md:flex-row overflow-x-hidden pb-18 md:pb-0"
     >
       <IconRail currentRoute="chat" className="hidden md:flex" />
 
@@ -142,6 +145,7 @@ function ConversationDetailContent() {
         <ChatHeader
           title={currentConvo?.title || 'Chat with Sada'}
           onNewChat={handleNewChat}
+          onOpenConversations={() => setShowConvos(true)}
         />
 
         <div className="flex-1 w-full max-w-215 mx-auto box-border p-7 px-6 sm:px-9 flex flex-col gap-5.5 overflow-y-auto">
@@ -226,6 +230,23 @@ function ConversationDetailContent() {
           </div>
         </div>
       </main>
+
+      <ConversationDrawer open={showConvos} onClose={() => setShowConvos(false)}>
+        <ConversationList
+          conversations={conversations.map((c) => ({ ...c, live: running.includes(c.id) }))}
+          activeId={conversationId}
+          onSelect={(id) => {
+            handleSelectConversation(id);
+            setShowConvos(false);
+          }}
+          onNewChat={() => {
+            handleNewChat();
+            setShowConvos(false);
+          }}
+        />
+      </ConversationDrawer>
+
+      <MobileTabBar currentRoute="chat" />
     </div>
   );
 }

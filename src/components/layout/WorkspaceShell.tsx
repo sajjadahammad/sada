@@ -5,12 +5,16 @@ import Link from 'next/link';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { Icon } from '@/components/icons/Icon';
+import { LogoMark } from '@/components/brand/LogoMark';
+import { MobileTabBar } from '@/components/layout/MobileTabBar';
 import { useUser } from '@/lib/supabase/useUser';
 import { useNotes, useTasks } from '@/lib/swr';
 
 export interface WorkspaceShellProps {
   currentRoute?: 'notes' | 'tasks' | 'settings' | 'chat';
   headerCenter?: React.ReactNode;
+  /** On a phone the centre slot (e.g. search) gets its own full-width row; pages whose title repeats their heading leave it off. */
+  showCenterOnMobile?: boolean;
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -18,6 +22,7 @@ export interface WorkspaceShellProps {
 export function WorkspaceShell({
   currentRoute = 'notes',
   headerCenter,
+  showCenterOnMobile = false,
   headerActions,
   children,
 }: WorkspaceShellProps) {
@@ -63,22 +68,29 @@ export function WorkspaceShell({
       />
 
       {/* Main Workspace Frame */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen pb-18 md:pb-0">
         {/* Unified Top Header Bar */}
-        <header className="h-18 px-7 sm:px-10 border-b border-line flex items-center justify-between gap-4 bg-surface select-none sticky top-0 z-20">
-          <div className="flex-1 max-w-xl min-w-0">
+        <header className="px-4 sm:px-10 py-2.5 md:py-0 md:h-18 border-b border-line flex flex-wrap md:flex-nowrap items-center justify-between gap-x-3 gap-y-2.5 bg-surface select-none sticky top-0 z-20">
+          <Link href="/notes" aria-label="Sada home" className="md:hidden shrink-0 focus:outline-none">
+            <LogoMark size={34} />
+          </Link>
+
+          <div
+            className={`${showCenterOnMobile ? 'order-last w-full' : 'hidden'} md:block md:order-none md:w-auto md:flex-1 md:max-w-xl min-w-0`}
+          >
             {headerCenter}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 ms-auto md:ms-0">
             {headerActions}
 
             <Link
               href="/chat"
-              className="h-10 px-4 rounded-xl border border-line bg-surface text-ink text-caption font-medium hover:bg-surface-2 transition-colors flex items-center gap-2 no-underline"
+              aria-label="Ask Sada"
+              className="h-10 px-3 sm:px-4 rounded-xl border border-line bg-surface text-ink text-caption font-medium hover:bg-surface-2 transition-colors flex items-center gap-2 no-underline"
             >
               <Icon name="chat" size={16} />
-              <span>Ask Sada</span>
+              <span className="hidden sm:inline">Ask Sada</span>
             </Link>
 
             <ThemeToggle />
@@ -131,6 +143,8 @@ export function WorkspaceShell({
         {/* Page Main Content Area */}
         {children}
       </div>
+
+      <MobileTabBar currentRoute={currentRoute} tasksCount={pendingCount} />
     </div>
   );
 }

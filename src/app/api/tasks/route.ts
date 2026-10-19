@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
 import { insertTasks, listTasks, NewTask, TASK_STATUSES } from '@/lib/workspace';
+import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ export async function GET() {
   try {
     return NextResponse.json({ tasks: await listTasks(userId) });
   } catch (err) {
-    console.error('Tasks fetch error:', err);
+    logError('tasks-fetch', err);
     return NextResponse.json({ error: 'Could not load tasks' }, { status: 500 });
   }
 }
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ task });
   } catch (err: unknown) {
-    console.error('Task create error:', err);
+    logError('task-create', err);
     return NextResponse.json({ error: 'Could not create the task' }, { status: 500 });
   }
 }
@@ -86,7 +87,7 @@ export async function PATCH(req: NextRequest) {
     if (!data) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     return NextResponse.json({ task: data });
   } catch (err: unknown) {
-    console.error('Task update error:', err);
+    logError('task-update', err);
     return NextResponse.json({ error: 'Could not update the task' }, { status: 500 });
   }
 }
@@ -109,7 +110,7 @@ export async function DELETE(req: NextRequest) {
     if (!data || data.length === 0) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     return NextResponse.json({ success: true, id });
   } catch (err: unknown) {
-    console.error('Task delete error:', err);
+    logError('task-delete', err);
     return NextResponse.json({ error: 'Could not delete the task' }, { status: 500 });
   }
 }

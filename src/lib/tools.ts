@@ -42,7 +42,7 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
   return {
     search_notes: tool({
       description: 'Search through voice notes in the workspace by keyword, topic, tag, or folder.',
-      parameters: z.object({
+      inputSchema: z.object({
         query: z.string().max(200).describe('Search keyword or topic in Arabic or English'),
       }),
       execute: async ({ query }) => {
@@ -81,7 +81,7 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
 
     get_note: tool({
       description: 'Retrieve full transcript text and timed segments for a specific voice note by its ID.',
-      parameters: z.object({
+      inputSchema: z.object({
         noteId: z.string().describe('The exact note ID, e.g. note_mvdttdt6'),
       }),
       execute: async ({ noteId }) => {
@@ -108,7 +108,7 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
 
     list_tasks: tool({
       description: 'List current tasks in the workspace, with optional filter by status.',
-      parameters: z.object({
+      inputSchema: z.object({
         status: z.enum([...TASK_STATUSES, 'all']).optional().describe('Filter by task status'),
       }),
       execute: async ({ status }) => {
@@ -124,7 +124,7 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
     create_tasks: tool({
       description:
         'Propose creating one or more actionable tasks extracted from notes. Nothing is saved until the user approves.',
-      parameters: z.object({
+      inputSchema: z.object({
         tasks: z
           .array(
             z.object({
@@ -154,7 +154,7 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
     save_summary: tool({
       description:
         'Propose a new executive summary for a voice note. Nothing is saved until the user approves.',
-      parameters: z.object({
+      inputSchema: z.object({
         noteId: z.string().describe('ID of note to update'),
         summary: z.string().min(1).max(1000).describe('1-2 sentence executive summary of deliverables'),
       }),

@@ -191,6 +191,7 @@ export default function NotesPage() {
   return (
     <WorkspaceShell
       currentRoute="notes"
+      showCenterOnMobile
       headerCenter={
         <div className="relative w-full">
           <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-muted">
@@ -277,6 +278,7 @@ export default function NotesPage() {
             <NoteList
               initialNotes={filteredNotes}
               onDeleteNote={(id, title) => setNoteToDelete({ id, title })}
+              isLoading={isNotesLoading}
               folders={folders.map((f) => f.name)}
               onMoveNote={(id, folder) => moveNote(id, folder).catch((err) => console.error('Move failed:', err))}
               className="h-full flex flex-col"
@@ -284,8 +286,8 @@ export default function NotesPage() {
 
             {/* Right Information Rail */}
             <aside className="w-full lg:w-85 shrink-0 flex flex-col gap-5">
-              <WaitingOnYouCard tasks={tasks} onToggleTask={handleToggleTask} />
-              <AskSuggestionsCard notes={notes} tasks={tasks} />
+              <WaitingOnYouCard tasks={tasks} isLoading={isTasksLoading} onToggleTask={handleToggleTask} />
+              <AskSuggestionsCard notes={notes} tasks={tasks} isLoading={isNotesLoading} />
             </aside>
           </div>
         </main>
