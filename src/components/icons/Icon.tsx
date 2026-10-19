@@ -35,7 +35,9 @@ export type IconName =
   | 'back'
   | 'forward'
   | 'delete'
-  | 'close';
+  | 'close'
+  | 'sparkles'
+  | 'cpu';
 
 export interface IconProps extends React.SVGProps<SVGSVGElement> {
   name: IconName;
@@ -258,6 +260,20 @@ export function Icon({ name, size = 20, className = '', ...props }: IconProps) {
         <svg {...commonProps}>
           <circle cx="12" cy="12" r="9" />
           <path d="M12 8h.01M12 12v4" />
+        </svg>
+      );
+    case 'sparkles':
+      return (
+        <svg {...commonProps}>
+          <path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9zM19 15l-.9 2.1L16 18l2.1.9.9 2.1.9-2.1 2.1-.9-2.1-.9zM5 4l-.6 1.4L3 6l1.4.6L5 8l.6-1.4L7 6l-1.4-.6z" />
+        </svg>
+      );
+    case 'cpu':
+      return (
+        <svg {...commonProps}>
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <rect x="9" y="9" width="6" height="6" />
+          <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
         </svg>
       );
     default:

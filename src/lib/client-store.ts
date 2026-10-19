@@ -67,21 +67,36 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set) => ({
 // ---------------------------------------------------------------------------
 // 2. Workspace UI Store: Global filters, search, and navigation state
 // ---------------------------------------------------------------------------
+import { DEFAULT_IFM_MODEL } from './models';
+
 export interface WorkspaceUIState {
   searchQuery: string;
   selectedFolder: string | null;
   selectedTag: string | null;
+  selectedModel: string;
 
   setSearchQuery: (query: string) => void;
   setSelectedFolder: (folder: string | null) => void;
   setSelectedTag: (tag: string | null) => void;
+  setSelectedModel: (model: string) => void;
   clearFilters: () => void;
 }
+
+const getInitialModel = () => {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('sada_selected_model');
+      if (saved) return saved;
+    } catch {}
+  }
+  return DEFAULT_IFM_MODEL;
+};
 
 export const useWorkspaceUIStore = create<WorkspaceUIState>((set) => ({
   searchQuery: '',
   selectedFolder: null,
   selectedTag: null,
+  selectedModel: getInitialModel(),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setSelectedFolder: (selectedFolder) =>
@@ -92,5 +107,11 @@ export const useWorkspaceUIStore = create<WorkspaceUIState>((set) => ({
     set((state) => ({
       selectedTag: state.selectedTag === selectedTag ? null : selectedTag,
     })),
+  setSelectedModel: (selectedModel) => {
+    try {
+      localStorage.setItem('sada_selected_model', selectedModel);
+    } catch {}
+    set({ selectedModel });
+  },
   clearFilters: () => set({ searchQuery: '', selectedFolder: null, selectedTag: null }),
 }));

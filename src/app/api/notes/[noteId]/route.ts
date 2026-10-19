@@ -140,18 +140,43 @@ export async function DELETE(
       console.warn('Delete note storage error:', e);
     }
 
-    // 3. Delete note record
-    let query = supabase.from('notes').delete().eq('id', noteId);
-    if (userId) {
-      query = query.eq('user_id', userId);
+    // 3. Check ownership and delete note record
+    const { data: noteRecord } = await supabase
+      .from('notes')
+      .select('id, user_id')
+      .eq('id', noteId)
+      .maybeSingle();
+
+    if (noteRecord && noteRecord.user_id && userId && noteRecord.user_id !== userId) {
+      return NextResponse.json({ error: 'Unauthorized to delete this note' }, { status: 403 });
     }
-    const { error } = await query;
+
+    const { error } = await supabase.from('notes').delete().eq('id', noteId);
     if (error) {
       console.warn('Supabase delete note error:', error);
     }
 
-    // 4. Delete from memory store
-    store.deleteNote(noteId);
+    // 4. Delete local audio file if present
+    try {
+      const audioDir = path.join(process.cwd(), 'public', 'audio');
+      for (const ext of ['webm', 'wav', 'mp3', 'm4a']) {
+        const filePath = path.join(audioDir, `${noteId}.${ext}`);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      }
+    } catch (audioErr) {
+      console.warn('Local audio cleanup error:', audioErr);
+    }
+
+    // 5. Delete from memory store safely
+    try {
+      if (typeof store.deleteNote === 'function') {
+        store.deleteNote(noteId);
+      }
+    } catch (storeErr) {
+      console.warn('Memory store deleteNote error:', storeErr);
+    }
 
     return NextResponse.json({ success: true, id: noteId });
   } catch (err: unknown) {

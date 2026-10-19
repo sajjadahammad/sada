@@ -40,14 +40,27 @@ export default function NotesPage() {
 
   const handleConfirmDeleteNote = async () => {
     if (!noteToDelete) return;
+    const targetId = noteToDelete.id;
     setIsDeletingNote(true);
     try {
-      const res = await fetch(`/api/notes/${noteToDelete.id}`, { method: 'DELETE' });
-      if (res.ok) {
-        await mutateNotes();
+      // Optimistically remove note from local SWR cache immediately
+      mutateNotes(
+        (current) =>
+          current
+            ? { ...current, notes: current.notes.filter((n) => n.id !== targetId) }
+            : current,
+        false
+      );
+
+      const res = await fetch(`/api/notes/${targetId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        console.error('Failed to delete note:', await res.text());
       }
+      await mutateNotes();
+      await mutateTasks();
     } catch (err) {
       console.error('Failed to delete note:', err);
+      await mutateNotes();
     } finally {
       setIsDeletingNote(false);
       setNoteToDelete(null);
@@ -257,11 +270,12 @@ export default function NotesPage() {
           )}
 
           {/* Main Workspace Layout */}
-          <div className="flex flex-col lg:flex-row gap-7 items-start">
+          <div className="flex flex-col lg:flex-row gap-7 items-stretch">
             {/* Real Notes List */}
             <NoteList
               initialNotes={filteredNotes}
               onDeleteNote={(id, title) => setNoteToDelete({ id, title })}
+              className="h-full flex flex-col"
             />
 
             {/* Right Information Rail */}

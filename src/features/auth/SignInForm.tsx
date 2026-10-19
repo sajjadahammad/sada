@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { KhatamStar } from '@/components/brand/KhatamStar';
+import { Icon } from '@/components/icons/Icon';
 import { getI18n, SupportedLanguage } from '@/lib/i18n';
 
 import { createClient } from '@/lib/supabase/client';
@@ -26,6 +27,41 @@ export function SignInForm({
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showDemoToast, setShowDemoToast] = useState(true);
+
+  const handleUseDemoAccount = async (autoSubmit: boolean = false) => {
+    setEmail('demo@sada.studio');
+    setPassword('demo123456');
+
+    if (autoSubmit) {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const supabase = createClient();
+        const { error } = await supabase.auth.signInWithPassword({
+          email: 'demo@sada.studio',
+          password: 'demo123456',
+        });
+
+        if (error) {
+          setErrorMsg(error.message);
+          setLoading(false);
+          return;
+        }
+
+        if (onSuccess) {
+          onSuccess();
+        } else {
+          router.push('/notes');
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Sign in failed';
+        setErrorMsg(msg);
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,10 +210,95 @@ export function SignInForm({
           <span>{loading ? s.working : s.signin}</span>
         </button>
 
+        {/* Quick Demo Fill Helper */}
+        <div className="flex items-center justify-center pt-1">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => handleUseDemoAccount(true)}
+            className="text-micro text-muted hover:text-accent-text flex items-center gap-1.5 cursor-pointer border-0 bg-transparent transition-colors py-1 group"
+          >
+            <Icon name="sparkles" size={13} className="text-accent group-hover:scale-110 transition-transform" />
+            <span>
+              {lang === 'ar'
+                ? 'أو سجّل الدخول فوراً بحساب العرض (demo@sada.studio)'
+                : 'Or sign in with demo account (demo@sada.studio)'}
+            </span>
+          </button>
+        </div>
+
         <p className="m-0 text-center text-micro leading-relaxed text-muted">
           {s.terms}
         </p>
       </form>
+
+      {/* Floating Demo Suggestion Toast */}
+      {showDemoToast && (
+        <aside
+          role="region"
+          aria-label="Demo account credentials"
+          className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 max-w-sm w-[calc(100vw-2.5rem)] sm:w-96 rounded-2xl bg-surface/95 backdrop-blur-md border border-accent/40 shadow-2xl p-4 z-50 animate-fade-up flex flex-col gap-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
+                <KhatamStar size={16} strokeWidth={2.2} />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-caption font-semibold text-ink">
+                  {lang === 'ar' ? 'حساب تجريبي للاستكشاف' : 'Explore with Demo Account'}
+                </span>
+                <span className="text-[11px] text-muted">
+                  {lang === 'ar'
+                    ? 'جرّب صدى فوراً دون الحاجة لتسجيل حساب'
+                    : 'Test voice notes & agent chat instantly'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDemoToast(false)}
+              aria-label="Dismiss toast"
+              className="w-7 h-7 rounded-lg text-muted hover:text-ink hover:bg-surface-2 transition-colors flex items-center justify-center cursor-pointer border-0 bg-transparent shrink-0"
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+
+          {/* Credentials Display Box */}
+          <div className="p-2.5 rounded-xl bg-surface-2/80 border border-line text-[12px] flex flex-col gap-1 font-mono">
+            <div className="flex items-center justify-between text-muted">
+              <span>Email:</span>
+              <span className="font-semibold text-ink select-all">demo@sada.studio</span>
+            </div>
+            <div className="flex items-center justify-between text-muted">
+              <span>Password:</span>
+              <span className="font-semibold text-ink select-all">demo123456</span>
+            </div>
+          </div>
+
+          {/* Quick Action Buttons */}
+          <div className="flex items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleUseDemoAccount(true)}
+              className="flex-1 h-9.5 px-3.5 rounded-xl bg-accent text-accent-ink text-caption font-semibold cursor-pointer border-0 hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5 shadow-xs"
+            >
+              <Icon name="sparkles" size={14} />
+              <span>{lang === 'ar' ? 'دخول فوري تلقائي' : 'Auto-fill & Sign In'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleUseDemoAccount(false)}
+              className="h-9.5 px-3.5 rounded-xl border border-line bg-surface text-ink text-caption font-medium cursor-pointer hover:bg-surface-2 transition-colors"
+            >
+              {lang === 'ar' ? 'تعبئة الحقول' : 'Auto-fill'}
+            </button>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

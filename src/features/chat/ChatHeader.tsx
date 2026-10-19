@@ -3,6 +3,10 @@
 import React, { useState } from 'react';
 import { Icon } from '@/components/icons/Icon';
 
+import { ModelSelector } from './ModelSelector';
+import { useWorkspaceUIStore } from '@/lib/client-store';
+import { IFM_MODELS } from '@/lib/models';
+
 export interface ChatHeaderProps {
   title?: string;
   subtitle?: string;
@@ -14,7 +18,7 @@ export interface ChatHeaderProps {
 
 export function ChatHeader({
   title = 'Chat with Sada',
-  subtitle = 'K2 Horizon · reads only your private notes',
+  subtitle,
   onReplay,
   onNewChat,
   onDeleteChat,
@@ -22,6 +26,10 @@ export function ChatHeader({
 }: ChatHeaderProps) {
   const [scope, setScope] = useState<'Workspace' | 'This note'>('Workspace');
   const scopes: Array<'Workspace' | 'This note'> = ['Workspace', 'This note'];
+
+  const selectedModelId = useWorkspaceUIStore((s) => s.selectedModel);
+  const activeModel = IFM_MODELS.find((m) => m.id === selectedModelId) || IFM_MODELS[0];
+  const effectiveSubtitle = subtitle || `${activeModel.shortName} · reads only your private notes`;
 
   return (
     <header
@@ -32,7 +40,7 @@ export function ChatHeader({
           {title}
         </h1>
         <span className="text-caption text-muted">
-          {subtitle}
+          {effectiveSubtitle}
         </span>
       </div>
 
@@ -58,6 +66,9 @@ export function ChatHeader({
             );
           })}
         </div>
+
+        {/* IFM Model Selector */}
+        <ModelSelector />
 
         {/* New chat action */}
         {onNewChat && (

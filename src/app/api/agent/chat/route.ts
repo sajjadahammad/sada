@@ -72,7 +72,11 @@ function getToolLabels(toolName: string, args: Record<string, unknown>, result?:
 export async function POST(req: NextRequest) {
   try {
     const json = await req.json();
-    const { messages, selectedNoteId, stream = true } = json;
+    const { messages, selectedNoteId, stream = true, model: requestedModel } = json;
+    const activeModel =
+      typeof requestedModel === 'string' && requestedModel.trim()
+        ? requestedModel.trim()
+        : K2_CHAT_MODEL;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json({ error: 'Messages array is required' }, { status: 400 });
@@ -164,7 +168,7 @@ ${contextPrompt}`;
     // If client requested non-streaming JSON:
     if (!stream) {
       const result = await generateText({
-        model: ifm.chat(K2_CHAT_MODEL),
+        model: ifm.chat(activeModel),
         system: systemPrompt,
         messages: formattedMessages,
         tools,
@@ -225,7 +229,7 @@ ${contextPrompt}`;
 
         try {
           const result = streamText({
-            model: ifm.chat(K2_CHAT_MODEL),
+            model: ifm.chat(activeModel),
             system: systemPrompt,
             messages: formattedMessages,
             tools,

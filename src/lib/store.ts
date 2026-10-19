@@ -154,6 +154,8 @@ class WorkspaceStore {
 }
 
 // Global singleton in development
-const globalForStore = globalThis as unknown as { workspaceStore: WorkspaceStore };
-export const store = globalForStore.workspaceStore || new WorkspaceStore();
-if (process.env.NODE_ENV !== 'production') globalForStore.workspaceStore = store;
+const globalForStore = globalThis as unknown as { workspaceStore?: WorkspaceStore };
+if (!globalForStore.workspaceStore || typeof globalForStore.workspaceStore.deleteNote !== 'function') {
+  globalForStore.workspaceStore = new WorkspaceStore();
+}
+export const store = globalForStore.workspaceStore;

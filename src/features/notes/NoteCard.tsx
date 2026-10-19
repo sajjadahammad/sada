@@ -62,7 +62,7 @@ export function NoteCard({
       </Link>
 
       {/* Actions & Status */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-2 shrink-0 relative z-10">
         <span
           className={`flex items-center gap-1.5 text-micro font-medium py-1 px-3 rounded-full ${currentStatus.bg} ${currentStatus.fg}`}
         >
@@ -78,13 +78,14 @@ export function NoteCard({
         {onDelete && (
           <button
             type="button"
+            title={`Delete "${note.title}"`}
             aria-label={`Delete note "${note.title}"`}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onDelete(note.id, note.title);
             }}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:text-red hover:bg-red-soft/40 transition-colors cursor-pointer border-0 bg-transparent opacity-70 group-hover:opacity-100"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:text-red hover:bg-red-soft/40 transition-colors cursor-pointer border-0 bg-transparent opacity-70 group-hover:opacity-100 relative z-20"
           >
             <Icon name="delete" size={16} />
           </button>

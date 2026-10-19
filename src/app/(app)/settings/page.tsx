@@ -9,10 +9,15 @@ import { createClient } from '@/lib/supabase/client';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { KhatamStar } from '@/components/brand/KhatamStar';
 import { useConversations } from '@/lib/swr';
+import { IFM_MODELS } from '@/lib/models';
+import { useWorkspaceUIStore } from '@/lib/client-store';
 
 export default function SettingsPage() {
   const { user, signOut } = useUser();
   const { conversations, mutate: mutateConversations } = useConversations();
+
+  const selectedModel = useWorkspaceUIStore((s) => s.selectedModel);
+  const setSelectedModel = useWorkspaceUIStore((s) => s.setSelectedModel);
 
   // Profile state
   const [fullName, setFullName] = useState('');
@@ -288,6 +293,70 @@ export default function SettingsPage() {
                   }`}
                 />
               </button>
+            </div>
+
+            {/* Primary IFM LLM Model Selection */}
+            <div className="flex flex-col gap-3 pt-3">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-caption font-medium text-ink">
+                  Default IFM Reasoning LLM
+                </span>
+                <span className="text-micro text-muted">
+                  Select the MBZUAI foundation model used for chat reasoning, multi-step search, and action planning.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {IFM_MODELS.map((model) => {
+                  const isSelected = model.id === selectedModel;
+                  return (
+                    <button
+                      key={model.id}
+                      type="button"
+                      onClick={() => setSelectedModel(model.id)}
+                      className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
+                        isSelected
+                          ? 'border-accent bg-accent-soft/25 ring-2 ring-accent/20 text-ink shadow-xs'
+                          : 'border-line bg-surface-2/40 hover:bg-surface-2 text-ink hover:border-muted/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${
+                              isSelected
+                                ? 'border-accent bg-accent text-accent-ink'
+                                : 'border-line bg-surface'
+                            }`}
+                          >
+                            {isSelected && <Icon name="check" size={10} strokeWidth={3} />}
+                          </div>
+                          <span className="text-caption font-semibold">{model.name}</span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${
+                            model.badgeColor || 'bg-surface-2 text-muted'
+                          }`}
+                        >
+                          {model.tag}
+                        </span>
+                      </div>
+
+                      <p className="m-0 text-micro text-muted leading-relaxed pl-6">
+                        {model.description}
+                      </p>
+
+                      <div className="pl-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted font-mono">
+                        <span>{model.architecture}</span>
+                        <span>·</span>
+                        <span>{model.parameters}</span>
+                        <span>·</span>
+                        <span className="text-accent-text font-medium">{model.contextWindow} context</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>

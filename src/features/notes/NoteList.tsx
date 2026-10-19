@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { NoteItem } from '@/types/note';
 import { NoteCard } from './NoteCard';
 import { NoteFilters, NoteFilterOption } from './NoteFilters';
+import { Icon } from '@/components/icons/Icon';
 
 export interface NoteListProps {
   initialNotes: NoteItem[];
@@ -27,9 +28,9 @@ export function NoteList({ initialNotes, onDeleteNote, className = '' }: NoteLis
   const visibleNotes = filteredNotes.slice(0, displayCount);
 
   return (
-    <section className={`flex-1 basis-130 min-w-0 flex flex-col gap-3.5 ${className}`}>
+    <section className={`flex-1 basis-130 min-w-0 flex flex-col gap-3.5 h-full ${className}`}>
       {/* Header and Filter pills */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <h2 className="m-0 font-display font-semibold text-title">
           Recent notes
         </h2>
@@ -38,11 +39,16 @@ export function NoteList({ initialNotes, onDeleteNote, className = '' }: NoteLis
 
       {/* Note Cards List */}
       {visibleNotes.length === 0 ? (
-        <div className="py-12 px-6 rounded-card-lg bg-surface border border-line flex flex-col items-center justify-center text-center gap-2">
-          <p className="m-0 text-title-sm font-semibold">No voice notes recorded yet</p>
-          <p className="m-0 text-caption text-muted max-w-sm">
-            Record a new voice note or upload an audio file above to automatically transcribe and extract tasks.
-          </p>
+        <div className="flex-1 min-h-[380px] p-8 px-6 rounded-card-lg bg-surface border border-line flex flex-col items-center justify-center text-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-surface-2 text-accent flex items-center justify-center mb-1">
+            <Icon name="notes" size={26} strokeWidth={1.8} />
+          </div>
+          <div className="flex flex-col gap-1 max-w-sm">
+            <p className="m-0 text-title-sm font-semibold text-ink">No voice notes recorded yet</p>
+            <p className="m-0 text-caption text-muted leading-relaxed">
+              Record a new voice note or upload an audio file above to automatically transcribe and extract tasks.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-3.5">

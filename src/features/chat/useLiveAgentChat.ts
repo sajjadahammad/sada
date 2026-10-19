@@ -4,6 +4,8 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { AgentStepProps } from './AgentStep';
 import { ProposedTaskItem, ApprovalDecision } from '@/types/chat';
 import { PendingApproval } from '@/lib/types';
+import { useWorkspaceUIStore } from '@/lib/client-store';
+import { IFM_MODELS } from '@/lib/models';
 
 export interface ChatMessage {
   id: string;
@@ -45,6 +47,9 @@ export function useLiveAgentChat({
     proposed: ProposedTaskItem[];
     decision: ApprovalDecision;
   } | null>(null);
+
+  const selectedModel = useWorkspaceUIStore((s) => s.selectedModel);
+  const activeModelOption = IFM_MODELS.find((m) => m.id === selectedModel);
 
   const messagesRef = useRef<ChatMessage[]>(messages);
   useEffect(() => {
@@ -178,6 +183,7 @@ export function useLiveAgentChat({
             messages: history,
             selectedNoteId,
             stream: true,
+            model: selectedModel,
           }),
         });
 
@@ -272,7 +278,7 @@ export function useLiveAgentChat({
           id: `asst_${Date.now()}`,
           role: 'assistant',
           content: accumulatedText,
-          meta: `Sada · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          meta: `Sada (${activeModelOption?.shortName || 'K2 Horizon'}) · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
           steps: finalSteps.length > 0 ? finalSteps : undefined,
           citations: finalCitations.length > 0 ? finalCitations : undefined,
           approval: capturedApproval
@@ -321,7 +327,7 @@ export function useLiveAgentChat({
         setIsTyping(false);
       }
     },
-    [selectedNoteId, conversationId, onTitleUpdate, onConversationCreated]
+    [selectedNoteId, conversationId, onTitleUpdate, onConversationCreated, selectedModel, activeModelOption]
   );
 
   // Handle Approvals
