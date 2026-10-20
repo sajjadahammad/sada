@@ -97,6 +97,8 @@ export function SignInForm({
     async (_key: string, { arg }: { arg: Credentials }) => {
       const { error } = await createClient().auth.signInWithPassword(arg);
       if (error) throw error;
+      const { error: signOutError } = await createClient().auth.signOut({ scope: 'others' });
+      if (signOutError) throw signOutError;
     }
   );
 

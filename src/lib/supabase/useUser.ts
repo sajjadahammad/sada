@@ -34,7 +34,8 @@ export function useUser() {
 
   const signOut = async () => {
     const supabase = createClient();
-    await supabase.auth.signOut();
+    window.dispatchEvent(new Event('sada:sign-out'));
+    await supabase.auth.signOut({ scope: 'local' });
     setUser(null);
     router.push('/sign-in');
   };

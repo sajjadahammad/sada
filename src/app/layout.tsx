@@ -3,6 +3,7 @@ import { Reem_Kufi, Readex_Pro, Amiri } from 'next/font/google';
 import { SafeAnalytics } from '@/components/layout/SafeAnalytics';
 import './globals.css';
 import { ModelHydrator } from '@/components/layout/ModelHydrator';
+import { SessionMonitor } from '@/components/layout/SessionMonitor';
 
 const reemKufi = Reem_Kufi({
   subsets: ['latin', 'arabic'],
@@ -173,6 +174,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-bg text-ink font-ui antialiased selection:bg-accent-soft selection:text-accent-text">
         <ModelHydrator />
+        <SessionMonitor />
         {children}
         <SafeAnalytics />
       </body>

@@ -29,6 +29,9 @@ export async function GET(req: NextRequest) {
     } else if (tokenHash && type) {
       failure = (await supabase.auth.verifyOtp({ type, token_hash: tokenHash })).error?.message ?? null;
     }
+    if (!failure) {
+      failure = (await supabase.auth.signOut({ scope: 'others' })).error?.message ?? null;
+    }
   } catch (err) {
     failure = err instanceof Error ? err.message : 'unknown';
   }
