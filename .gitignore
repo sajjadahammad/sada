@@ -5,6 +5,7 @@ node_modules/*
 *.html
 design
 *.mjs
+!scripts/copy-pdf-worker.mjs
 public/audio/*
 .serena
 *.tsbuildinfo
