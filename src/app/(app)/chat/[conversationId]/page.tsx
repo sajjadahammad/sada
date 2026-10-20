@@ -82,6 +82,7 @@ function ConversationDetailContent() {
     error,
     clearError,
     isBusy,
+    isHistoryLoading,
     stop,
     sendMessage,
     handleApprove,
@@ -170,6 +171,7 @@ function ConversationDetailContent() {
                   <button
                     key={idx}
                     type="button"
+                    disabled={isHistoryLoading}
                     onClick={() => sendMessage(chip.label, conversationId)}
                     className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface border border-line text-ink text-caption hover:bg-surface-2 transition-colors cursor-pointer"
                   >
@@ -225,6 +227,7 @@ function ConversationDetailContent() {
               onSend={(text) => sendMessage(text, conversationId)}
               onSendMessage={(text) => sendMessage(text, conversationId)}
               isLoading={isBusy}
+              disabled={isHistoryLoading}
               onStop={stop}
             />
           </div>

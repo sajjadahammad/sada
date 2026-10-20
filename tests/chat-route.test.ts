@@ -26,6 +26,8 @@ vi.mock('ai', async (importOriginal) => {
 });
 
 import { POST } from '@/app/api/agent/chat/route';
+import { getChat, runChat, forgetChat } from '@/features/chat/chat-store';
+import { toChatMessage } from '@/features/chat/chat-message';
 
 // ---- helpers ---------------------------------------------------------------------------------------------------
 type Part = Record<string, unknown>;
@@ -87,7 +89,7 @@ const good = { messages: [{ role: 'user', content: 'Find the client call' }], co
 const sse = async (res: Response) =>
   (await res.text())
     .split('\n\n')
-    .filter(Boolean)
+    .filter((line) => line && line !== 'data: [DONE]')
     .map((l) => JSON.parse(l.replace(/^data: /, '')) as Record<string, unknown>);
 const rpcNames = () => h.db.rpcCalls.map((c) => c.name);
 const savedRows = () => h.db.on('chat_messages', 'insert').map((c) => c.payload as Record<string, unknown>);
@@ -189,6 +191,22 @@ describe('chat route: what reaches the model', () => {
 
 // ---- a normal run ---------------------------------------------------------------------------------------------------
 describe('chat route: a successful run', () => {
+  it('streams a real route response through the SDK chat transport', async () => {
+    fakeModelRun(happyParts);
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) =>
+      chat(JSON.parse(init.body as string), init.signal as AbortSignal)
+    ));
+    try {
+      await runChat({ conversationId: 'convo_sdk', text: 'Find the client call', model: 'test', modelLabel: 'Test' });
+      const answer = toChatMessage(getChat('convo_sdk').messages.at(-1)!);
+      expect(answer).toMatchObject({ role: 'assistant', content: 'Found note_1', reasoning: 'final-trace' });
+      expect(answer.steps?.at(0)).toMatchObject({ detail: '1 note found', done: true });
+      expect(answer.citations).toEqual([{ noteId: 'note_1', title: 'Client call' }]);
+    } finally {
+      forgetChat('convo_sdk');
+      vi.unstubAllGlobals();
+    }
+  });
   it('saves the user message BEFORE the model runs, and the answer after', async () => {
     fakeModelRun(happyParts);
     await (await chat(good)).text();
@@ -199,12 +217,12 @@ describe('chat route: a successful run', () => {
     fakeModelRun(happyParts);
     const events = await sse(await chat(good));
     const types = events.map((e) => e.type);
-    expect(types).toContain('step');
+    expect(types).toContain('data-step');
     expect(types.filter((t) => t === 'text-delta')).toHaveLength(2);
     const finish = events.find((e) => e.type === 'finish')!;
-    expect(finish).toMatchObject({ fullText: 'Found note_1', saved: true, reasoning: 'final-trace' });
-    const done = events.filter((e) => e.type === 'step' && (e as { done?: boolean }).done);
-    expect(done[0]).toMatchObject({ toolName: 'search_notes', detail: '1 note found' });
+    expect(finish).toMatchObject({ messageMetadata: { saved: true, reasoning: 'final-trace' } });
+    const done = events.filter((e) => e.type === 'data-step' && (e.data as { done?: boolean }).done);
+    expect(done[0]).toMatchObject({ id: 'tc1', data: { detail: '1 note found' } });
   });
 
   it('stores the assistant message with the model, the final reasoning trace, steps and citations', async () => {
@@ -254,7 +272,7 @@ describe('chat route: a successful run', () => {
       { type: 'text-delta', id: 't', text: 'Waiting for your approval.' },
     ]);
     const events = await sse(await chat(good));
-    expect(events.find((e) => e.type === 'approval')).toMatchObject({ approval: { id: 'appr_9' } });
+    expect(events.find((e) => e.type === 'data-approval')).toMatchObject({ data: { id: 'appr_9' } });
     const assistant = savedRows()[1] as { approval: { id: string; decision: string } };
     expect(assistant.approval).toMatchObject({ id: 'appr_9', decision: 'pending' });
   });
@@ -265,8 +283,8 @@ describe('chat route: failures never lose the user’s message or leak a run slo
   it('reports a model failure with a safe message, keeps the user message, saves no answer', async () => {
     fakeModelRun([{ type: 'text-delta', id: 't', text: 'partial' }, { type: 'error', error: { statusCode: 429, message: 'secret upstream detail' } }]);
     const events = await sse(await chat(good));
-    const error = events.find((e) => e.type === 'error') as { error: string };
-    expect(error.error).toMatch(/usage limit/);
+    const error = events.find((e) => e.type === 'error') as { errorText: string };
+    expect(error.errorText).toMatch(/usage limit/);
     expect(JSON.stringify(events)).not.toMatch(/secret upstream detail/);
     expect(events.some((e) => e.type === 'finish')).toBe(false);
     expect(savedRows().map((r) => r.role)).toEqual(['user']);
@@ -302,13 +320,13 @@ describe('chat route: failures never lose the user’s message or leak a run slo
     });
     fakeModelRun(happyParts);
     const finish = (await sse(await chat(good))).find((e) => e.type === 'finish');
-    expect(finish).toMatchObject({ saved: false });
+    expect(finish).toMatchObject({ messageMetadata: { saved: false } });
   });
 
   it('does not save at all when no conversation id is supplied', async () => {
     fakeModelRun(happyParts);
     const events = await sse(await chat({ messages: good.messages }));
     expect(h.db.on('chat_messages')).toHaveLength(0);
-    expect(events.find((e) => e.type === 'finish')).toMatchObject({ saved: false });
+    expect(events.find((e) => e.type === 'finish')).toMatchObject({ messageMetadata: { saved: false } });
   });
 });

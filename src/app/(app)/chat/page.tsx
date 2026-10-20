@@ -27,6 +27,7 @@ function ChatContent() {
   const [activeConvoId, setActiveConvoId] = useState<string>('');
   const [convoToDelete, setConvoToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isDeletingConvo, setIsDeletingConvo] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showConvos, setShowConvos] = useState(false);
 
   const hasInitializedRef = useRef(false);
@@ -35,31 +36,33 @@ function ChatContent() {
   const { conversations: rawConvos, mutate: mutateConversations } = useConversations();
 
   useEffect(() => {
-    if (rawConvos.length > 0) {
-      const mapped: ConversationItem[] = rawConvos.map(
-        (c: { id: string; title: string; updated_at?: string }) => {
-          let meta = 'Recent';
-          if (c.updated_at) {
-            const d = new Date(c.updated_at);
-            meta = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          }
-          return {
-            id: c.id,
-            title: c.title,
-            meta,
-            active: c.id === activeConvoId,
-          };
+    if (rawConvos.length === 0) {
+      setConversations((prev) => prev.length === 0 ? prev : []);
+      return;
+    }
+    const mapped: ConversationItem[] = rawConvos.map(
+      (c: { id: string; title: string; updated_at?: string }) => {
+        let meta = 'Recent';
+        if (c.updated_at) {
+          const d = new Date(c.updated_at);
+          meta = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         }
-      );
+        return {
+          id: c.id,
+          title: c.title,
+          meta,
+          active: c.id === activeConvoId,
+        };
+      }
+    );
 
-      setConversations(mapped);
+    setConversations(mapped);
 
-      // Only on initial cold load, optionally select the first conversation if no specific target
-      if (!hasInitializedRef.current) {
-        hasInitializedRef.current = true;
-        if (mapped.length > 0 && !initialQuery && !selectedNoteId && !activeConvoId) {
-          setActiveConvoId(mapped[0].id);
-        }
+    // Only on initial cold load, optionally select the first conversation if no specific target
+    if (!hasInitializedRef.current) {
+      hasInitializedRef.current = true;
+      if (!initialQuery && !selectedNoteId && !activeConvoId) {
+        setActiveConvoId(mapped[0].id);
       }
     }
   }, [rawConvos, initialQuery, selectedNoteId, activeConvoId]);
@@ -91,6 +94,7 @@ function ChatContent() {
     error,
     clearError,
     isBusy,
+    isHistoryLoading,
     stop,
     sendMessage,
     handleApprove,
@@ -141,19 +145,20 @@ function ChatContent() {
   const handleConfirmDeleteConvo = async () => {
     if (!convoToDelete) return;
     setIsDeletingConvo(true);
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/conversations/${convoToDelete.id}`, {
         method: 'DELETE',
       });
-      if (res.ok) {
-        forgetChat(convoToDelete.id);
-        if (activeConvoId === convoToDelete.id) {
-          handleNewChat();
-        }
-        await mutateConversations();
+      if (!res.ok) throw new Error('Could not delete the conversation. Please try again.');
+      forgetChat(convoToDelete.id);
+      setConversations((prev) => prev.filter((c) => c.id !== convoToDelete.id));
+      if (activeConvoId === convoToDelete.id) {
+        handleNewChat();
       }
+      await mutateConversations();
     } catch (err) {
-      console.error('Failed to delete conversation:', err);
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete the conversation. Please try again.');
     } finally {
       setIsDeletingConvo(false);
       setConvoToDelete(null);
@@ -218,6 +223,7 @@ function ChatContent() {
                   <button
                     key={idx}
                     type="button"
+                    disabled={isHistoryLoading}
                     onClick={() => handleComposerSend(chip.label)}
                     className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface border border-line text-ink text-caption hover:bg-surface-2 transition-colors cursor-pointer"
                   >
@@ -266,11 +272,12 @@ function ChatContent() {
         </div>
 
         <ChatError message={error} onDismiss={clearError} />
+        <ChatError message={deleteError} onDismiss={() => setDeleteError(null)} />
 
         {/* Floating Chat Composer */}
         <div className="p-7 px-6 sm:px-9 pt-0">
           <div className="w-full max-w-215 mx-auto">
-            <Composer onSend={handleComposerSend} isLoading={isBusy} onStop={stop} />
+            <Composer onSend={handleComposerSend} isLoading={isBusy} disabled={isHistoryLoading} onStop={stop} />
           </div>
         </div>
       </main>

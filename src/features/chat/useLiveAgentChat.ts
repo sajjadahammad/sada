@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { useChat } from '@ai-sdk/react';
+import { toChatMessage, toUIMessage } from './chat-message';
 import { useWorkspaceUIStore } from '@/lib/client-store';
 import { IFM_MODELS } from '@/lib/models';
 import {
   ChatMessage,
   emptyChat,
+  getChat,
   isBusy,
   isDraftKey,
   resolveApproval,
@@ -37,7 +40,7 @@ export function useRunningChats(): string[] {
 }
 
 /**
- * View of one conversation. The state itself lives in chat-store, keyed by conversation id, so
+ * View of one persistent SDK Chat, keyed by conversation id, so
  * switching conversations, starting a new chat or changing model never interrupts a run.
  */
 export function useLiveAgentChat({
@@ -50,6 +53,11 @@ export function useLiveAgentChat({
   const draftKey = useChatStore((s) => s.draftKey);
   const key = conversationId || draftKey;
   const chat = useChatStore((s) => s.chats[key]) ?? emptyChat;
+  const sdkChat = getChat(key);
+  const sdk = useChat({ chat: sdkChat });
+  const projected = sdk.messages.map((m) => toChatMessage(m, chat.decisions));
+  const last = projected.at(-1);
+  const liveMessage = chat.running && sdk.status === 'streaming' && last?.role === 'assistant' ? last : undefined;
 
   const selectedModel = useWorkspaceUIStore((s) => s.selectedModel);
   const activeModelOption = IFM_MODELS.find((m) => m.id === selectedModel);
@@ -62,9 +70,10 @@ export function useLiveAgentChat({
     (async () => {
       try {
         const res = await fetch(`/api/conversations/${conversationId}`);
-        if (!res.ok || !live) return;
+        if (!res.ok) throw new Error('Could not load conversation history. Reload the page to try again.');
         const data = await res.json();
-        if (!Array.isArray(data?.messages)) return;
+        if (!live) return;
+        if (!Array.isArray(data?.messages)) throw new Error('Invalid conversation history. Reload the page to try again.');
 
         const messages: ChatMessage[] = data.messages.map((m: ChatMessage) => ({
           id: m.id,
@@ -78,9 +87,11 @@ export function useLiveAgentChat({
           approval: m.approval || undefined,
         }));
         // If a run started while this loaded, its local messages are newer than the server copy.
-        useChatStore.getState().patch(conversationId, (s) => (isBusy(s) ? { loaded: true } : { messages, loaded: true }));
+        const target = getChat(conversationId);
+        if (!target.messages.length && !useChatStore.getState().chats[conversationId]?.running) target.messages = messages.map(toUIMessage);
+        useChatStore.getState().patch(conversationId, { loaded: true });
       } catch (err) {
-        console.warn('Could not load conversation messages:', err);
+        if (live) useChatStore.getState().patch(conversationId, { error: err instanceof Error ? err.message : 'Could not load conversation history.' });
       }
     })();
 
@@ -95,8 +106,13 @@ export function useLiveAgentChat({
   }, []);
 
   const sendMessage = useCallback(
-    (text: string, overrideConvoId?: string) =>
-      runChat({
+    (text: string, overrideConvoId?: string) => {
+      const target = overrideConvoId || conversationId;
+      if (target && !useChatStore.getState().chats[target]?.loaded) {
+        useChatStore.getState().patch(target, { error: 'Conversation history is not loaded yet. Please wait or reload the page.' });
+        return Promise.resolve();
+      }
+      return runChat({
         conversationId: overrideConvoId || conversationId,
         text,
         selectedNoteId,
@@ -104,50 +120,53 @@ export function useLiveAgentChat({
         modelLabel: activeModelOption?.shortName || 'K2 Horizon',
         onConversationCreated,
         onTitleUpdate,
-      }),
+      });
+    },
     [conversationId, selectedNoteId, selectedModel, activeModelOption, onConversationCreated, onTitleUpdate]
   );
 
   const handleApprove = useCallback(
     (approvalId?: string) => {
-      const id = approvalId || chat.approval?.id;
+      const id = approvalId || liveMessage?.approval?.id;
       return id ? resolveApproval('approved', id) : Promise.resolve();
     },
-    [chat.approval]
+    [liveMessage?.approval]
   );
   const handleReject = useCallback(
     (approvalId?: string) => {
-      const id = approvalId || chat.approval?.id;
+      const id = approvalId || liveMessage?.approval?.id;
       return id ? resolveApproval('rejected', id) : Promise.resolve();
     },
-    [chat.approval]
+    [liveMessage?.approval]
   );
 
   // Auto-run query once if initialQuery passed from Dashboard or Note Detail
   const initialQueryTriggered = useRef(false);
   useEffect(() => {
-    if (initialQuery && initialQuery.trim() && !initialQueryTriggered.current) {
+    if (initialQuery && initialQuery.trim() && (!conversationId || chat.loaded) && !initialQueryTriggered.current) {
       initialQueryTriggered.current = true;
       sendMessage(initialQuery.trim());
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialQuery]);
+  }, [initialQuery, conversationId, chat.loaded, sendMessage]);
 
   return {
     startNewChat,
-    messages: chat.messages,
-    status: chat.status,
+    messages: liveMessage ? projected.slice(0, -1) : projected,
+    status: sdk.status,
     /** A run is in flight for THIS conversation (other conversations don't count). */
     isBusy: isBusy(chat),
-    isThinking: chat.status === 'submitted',
-    isTyping: chat.status === 'streaming' && !chat.streamingText,
-    streamingText: chat.streamingText,
-    currentSteps: chat.steps,
-    currentCitations: chat.citations,
-    currentApproval: chat.approval,
+    isHistoryLoading: !!conversationId && !chat.loaded,
+    isThinking: chat.running && sdk.status !== 'streaming',
+    isTyping: sdk.status === 'streaming' && !liveMessage?.content,
+    streamingText: liveMessage?.content || '',
+    currentSteps: liveMessage?.steps ?? [],
+    currentCitations: liveMessage?.citations ?? [],
+    currentApproval: liveMessage?.approval,
     error: chat.error,
-    clearError: () =>
-      useChatStore.getState().patch(key, (s) => ({ error: null, status: s.status === 'error' ? 'ready' : s.status })),
+    clearError: () => {
+      sdk.clearError();
+      useChatStore.getState().patch(key, { error: null });
+    },
     sendMessage,
     stop: () => stopChat(key),
     handleApprove,

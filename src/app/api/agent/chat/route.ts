@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { streamText, isStepCount } from 'ai';
+import { streamText, isStepCount, createUIMessageStreamResponse, type InferUIMessageChunk } from 'ai';
+import type { AgentUIMessage } from '@/features/chat/chat-message';
 import { createIfm, K2_CHAT_MODEL } from '@/lib/ifm';
 import { IFM_MODELS } from '@/lib/models';
 import { createWorkspaceTools } from '@/lib/tools';
@@ -157,19 +158,20 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const encoder = new TextEncoder();
       let closed = false;
 
-      const responseStream = new ReadableStream({
+      const responseStream = new ReadableStream<InferUIMessageChunk<AgentUIMessage>>({
         async start(controller) {
-          const emit = (data: Record<string, unknown>) => {
+          const emit = (data: InferUIMessageChunk<AgentUIMessage>) => {
             if (closed) return;
             try {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+              controller.enqueue(data);
             } catch {
               closed = true;
             }
           };
+          emit({ type: 'start', messageMetadata: { model: activeModel, meta: `Sada (${modelLabel})` } });
+          emit({ type: 'text-start', id: 'answer' });
           const close = () => {
             if (closed) return;
             closed = true;
@@ -230,7 +232,7 @@ export async function POST(req: NextRequest) {
                   break;
                 case 'text-delta':
                   text += part.text;
-                  emit({ type: 'text-delta', delta: part.text });
+                  emit({ type: 'text-delta', id: 'answer', delta: part.text });
                   break;
                 case 'tool-call': {
                   const input = (part.input as Record<string, unknown>) || {};
@@ -245,7 +247,7 @@ export async function POST(req: NextRequest) {
                     opacity: '1',
                   };
                   steps.set(part.toolCallId, step);
-                  emit({ type: 'step', id: part.toolCallId, toolName: part.toolName, ...step });
+                  emit({ type: 'data-step', id: part.toolCallId, data: step });
                   break;
                 }
                 case 'tool-result':
@@ -263,13 +265,13 @@ export async function POST(req: NextRequest) {
                     opacity: '1',
                   };
                   steps.set(part.toolCallId, step);
-                  emit({ type: 'step', id: part.toolCallId, toolName: part.toolName, ...step });
+                  emit({ type: 'data-step', id: part.toolCallId, data: step });
 
                   const approvalId = (output as { approval_id?: string } | undefined)?.approval_id;
                   const created = approvalId ? createdApprovals.find((a) => a.id === approvalId) : undefined;
                   if (created) {
                     approval = toLiveApproval(created);
-                    emit({ type: 'approval', approval: created });
+                    emit({ type: 'data-approval', id: created.id, data: approval });
                   }
                   break;
                 }
@@ -288,14 +290,15 @@ export async function POST(req: NextRequest) {
             await addUsage(userId, usage?.totalTokens);
 
             const citations = await buildCitations(userId, text, toolInputs);
-            if (citations.length > 0) emit({ type: 'citations', citations });
+            if (citations.length > 0) emit({ type: 'data-citations', id: 'citations', data: citations });
 
             const saved = await saveAssistant({ reasoning: stepReasoning, citations });
-            emit({ type: 'finish', fullText: text, finishReason, reasoning: stepReasoning, saved });
+            emit({ type: 'text-end', id: 'answer' });
+            emit({ type: 'finish', finishReason, messageMetadata: { reasoning: stepReasoning, saved } });
           } catch (streamErr: unknown) {
             if (!req.signal.aborted) {
               logError('chat-stream', streamErr, { userId, model: activeModel });
-              emit({ type: 'error', error: describeError(streamErr) });
+              emit({ type: 'error', errorText: describeError(streamErr) });
             }
           } finally {
             await lease.release();
@@ -308,7 +311,8 @@ export async function POST(req: NextRequest) {
       });
 
       handedOff = true;
-      return new Response(responseStream, {
+      return createUIMessageStreamResponse({
+        stream: responseStream,
         headers: {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',

@@ -9,6 +9,7 @@ export interface ComposerProps {
   onRecordVoice?: () => void;
   /** This conversation is answering: sending is paused and Stop is offered. */
   isLoading?: boolean;
+  disabled?: boolean;
   onStop?: () => void;
   className?: string;
 }
@@ -18,6 +19,7 @@ export function Composer({
   onSend,
   onRecordVoice,
   isLoading = false,
+  disabled = false,
   onStop,
   className = '',
 }: ComposerProps) {
@@ -129,14 +131,14 @@ export function Composer({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || isLoading) return;
+    if (!text.trim() || isLoading || disabled || isRecording || isTranscribing) return;
     const sendFn = onSend || onSendMessage;
     if (sendFn) sendFn(text);
     setText('');
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSubmit(e);
     }
@@ -209,7 +211,7 @@ export function Composer({
         ) : (
           <button
             type="submit"
-            disabled={isLoading || isRecording || isTranscribing || !text.trim()}
+            disabled={disabled || isLoading || isRecording || isTranscribing || !text.trim()}
             aria-label="Send"
             className="w-11.5 h-11.5 rounded-input border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0 shadow-xs disabled:opacity-40"
           >

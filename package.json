@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.71",
+    "@ai-sdk/react": "^4",
     "@langchain/core": "^1.2.18",
     "@langchain/mcp-adapters": "^2.0.1",
     "@modelcontextprotocol/sdk": "^1.32.1",
@@ -20,7 +21,7 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "@vercel/analytics": "^2.0.1",
-    "ai": "^7.0.143",
+    "ai": "^7.0.147",
     "clsx": "^2.1.1",
     "dotenv": "^16.4.7",
     "lucide-react": "^0.469.0",
