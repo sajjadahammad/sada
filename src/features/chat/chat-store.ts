@@ -104,6 +104,7 @@ export interface RunOptions {
   selectedNoteId?: string;
   model: string;
   modelLabel: string;
+  pdf?: { name: string; text: string };
   onConversationCreated?: (id: string, title: string) => void;
   onTitleUpdate?: (title: string) => void;
 }
@@ -120,7 +121,7 @@ export async function runChat(opts: RunOptions) {
   }
   const sdk = getChat(key);
   const wasEmpty = sdk.messages.length === 0;
-  const meta = `Message · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const meta = `Message · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${opts.pdf ? ` · PDF: ${opts.pdf.name}` : ''}`;
   sdk.messages = [...sdk.messages, { id: sdk.generateId(), role: 'user', metadata: { meta }, parts: [{ type: 'text', text }] }];
   store().patch(key, { running: true, error: null });
   const controller = new AbortController();
@@ -152,7 +153,7 @@ export async function runChat(opts: RunOptions) {
     controller.signal.throwIfAborted();
     if (wasEmpty) opts.onTitleUpdate?.(text.slice(0, 40));
     await sdk.sendMessage(undefined, {
-      body: { selectedNoteId: opts.selectedNoteId, conversationId: persistId, model: opts.model, userMeta: meta },
+      body: { selectedNoteId: opts.selectedNoteId, conversationId: persistId, model: opts.model, userMeta: meta, documentName: opts.pdf?.name, documentText: opts.pdf?.text },
     });
   } catch (error) {
     if (!controller.signal.aborted && instances.get(key)?.chat === sdk) store().patch(key, { error: error instanceof Error ? error.message : 'Something went wrong. Please try again.' });

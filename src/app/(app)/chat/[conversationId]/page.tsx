@@ -224,8 +224,9 @@ function ConversationDetailContent() {
         <div className="p-7 px-6 sm:px-9 pt-0">
           <div className="w-full max-w-215 mx-auto">
             <Composer
-              onSend={(text) => sendMessage(text, conversationId)}
-              onSendMessage={(text) => sendMessage(text, conversationId)}
+              attachmentKey={conversationId}
+              onSend={(text, pdf) => sendMessage(text, conversationId, pdf)}
+              onSendMessage={(text, pdf) => sendMessage(text, conversationId, pdf)}
               isLoading={isBusy}
               disabled={isHistoryLoading}
               onStop={stop}

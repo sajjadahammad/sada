@@ -2,14 +2,16 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { Icon } from '@/components/icons/Icon';
+import { readPdf } from './read-pdf';
 
 export interface ComposerProps {
-  onSendMessage?: (text: string) => void;
-  onSend?: (text: string) => void;
+  onSendMessage?: (text: string, pdf?: { name: string; text: string }) => void;
+  onSend?: (text: string, pdf?: { name: string; text: string }) => void;
   onRecordVoice?: () => void;
   /** This conversation is answering: sending is paused and Stop is offered. */
   isLoading?: boolean;
   disabled?: boolean;
+  attachmentKey?: string;
   onStop?: () => void;
   className?: string;
 }
@@ -20,6 +22,7 @@ export function Composer({
   onRecordVoice,
   isLoading = false,
   disabled = false,
+  attachmentKey = '',
   onStop,
   className = '',
 }: ComposerProps) {
@@ -27,11 +30,24 @@ export function Composer({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [pdf, setPdf] = useState<{ name: string; text: string } | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [readingPdf, setReadingPdf] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const attachmentKeyRef = useRef(attachmentKey);
+
+  useEffect(() => {
+    if (attachmentKeyRef.current !== attachmentKey) {
+      attachmentKeyRef.current = attachmentKey;
+      setPdf(null);
+      setPdfError(null);
+    }
+  }, [attachmentKey]);
 
   // Live timer for voice message recording
   useEffect(() => {
@@ -131,9 +147,9 @@ export function Composer({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || isLoading || disabled || isRecording || isTranscribing) return;
+    if ((!text.trim() && !pdf) || isLoading || disabled || isRecording || isTranscribing || readingPdf) return;
     const sendFn = onSend || onSendMessage;
-    if (sendFn) sendFn(text);
+    if (sendFn) sendFn(text.trim() || 'Please read the attached PDF.', pdf ?? undefined);
     setText('');
   };
 
@@ -169,18 +185,38 @@ export function Composer({
               <span>Transcribing voice with IFM… جاري تفريغ الصوت</span>
             </div>
           ) : (
-            <textarea
+          <textarea
               ref={textareaRef}
               rows={2}
               dir="auto"
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask about your notes…"
+              placeholder={pdf ? 'Ask about this PDF…' : 'Ask about your notes…'}
               className="flex-1 min-w-0 border-0 resize-none bg-transparent text-body leading-normal text-ink outline-none py-2 placeholder:text-muted"
             />
           )}
         </label>
+
+        <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="Choose a PDF" onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          setPdfError(null);
+          setReadingPdf(true);
+          try {
+            setPdf({ name: file.name, text: await readPdf(file) });
+          } catch (error) {
+            setPdf(null);
+            setPdfError(error instanceof Error ? error.message : 'Could not read this PDF.');
+          } finally {
+            setReadingPdf(false);
+          }
+        }} />
+        <button type="button" onClick={() => pdfInputRef.current?.click()} disabled={disabled || isLoading || readingPdf || isRecording || isTranscribing}
+          aria-label="Attach a PDF" title="Attach a PDF" className="w-11.5 h-11.5 rounded-input border border-line bg-transparent text-ink flex items-center justify-center cursor-pointer hover:bg-surface-2 disabled:opacity-40">
+          <Icon name="notes" size={20} />
+        </button>
 
         {/* Microphone Button */}
         <button
@@ -211,7 +247,7 @@ export function Composer({
         ) : (
           <button
             type="submit"
-            disabled={disabled || isLoading || isRecording || isTranscribing || !text.trim()}
+            disabled={disabled || isLoading || isRecording || isTranscribing || readingPdf || (!text.trim() && !pdf)}
             aria-label="Send"
             className="w-11.5 h-11.5 rounded-input border-0 bg-accent text-accent-ink flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0 shadow-xs disabled:opacity-40"
           >
@@ -219,6 +255,9 @@ export function Composer({
           </button>
         )}
       </form>
+      {readingPdf && <p className="m-0 px-2 text-micro text-muted" role="status">Reading PDF…</p>}
+      {pdf && <div className="mt-2 flex items-center gap-2 text-caption text-muted"><Icon name="notes" size={15} /><span className="truncate">{pdf.name}</span><button type="button" aria-label="Remove PDF" onClick={() => setPdf(null)} className="border-0 bg-transparent text-muted cursor-pointer"><Icon name="x" size={14} /></button></div>}
+      {pdfError && <p role="alert" className="m-0 px-2 text-caption text-red">{pdfError}</p>}
     </div>
   );
 }

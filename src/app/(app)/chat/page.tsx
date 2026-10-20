@@ -132,8 +132,8 @@ function ChatContent() {
     );
   };
 
-  const handleComposerSend = (text: string) => {
-    sendMessage(text, activeConvoId);
+  const handleComposerSend = (text: string, pdf?: { name: string; text: string }) => {
+    sendMessage(text, activeConvoId, pdf);
   };
 
   const starterChips = [
@@ -277,7 +277,7 @@ function ChatContent() {
         {/* Floating Chat Composer */}
         <div className="p-7 px-6 sm:px-9 pt-0">
           <div className="w-full max-w-215 mx-auto">
-            <Composer onSend={handleComposerSend} isLoading={isBusy} disabled={isHistoryLoading} onStop={stop} />
+            <Composer attachmentKey={activeConvoId} onSend={handleComposerSend} isLoading={isBusy} disabled={isHistoryLoading} onStop={stop} />
           </div>
         </div>
       </main>

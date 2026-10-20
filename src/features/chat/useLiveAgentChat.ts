@@ -106,7 +106,7 @@ export function useLiveAgentChat({
   }, []);
 
   const sendMessage = useCallback(
-    (text: string, overrideConvoId?: string) => {
+    (text: string, overrideConvoId?: string, pdf?: { name: string; text: string }) => {
       const target = overrideConvoId || conversationId;
       if (target && !useChatStore.getState().chats[target]?.loaded) {
         useChatStore.getState().patch(target, { error: 'Conversation history is not loaded yet. Please wait or reload the page.' });
@@ -118,6 +118,7 @@ export function useLiveAgentChat({
         selectedNoteId,
         model: selectedModel,
         modelLabel: activeModelOption?.shortName || 'K2 Horizon',
+        pdf,
         onConversationCreated,
         onTitleUpdate,
       });
