@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { mutate } from 'swr';
 import useSWRMutation from 'swr/mutation';
 import { KhatamStar } from '@/components/brand/KhatamStar';
@@ -59,7 +58,6 @@ export function SignInForm({
   onSuccess,
   className = '',
 }: SignInFormProps) {
-  const router = useRouter();
   const s = getI18n(lang);
   const passwordRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
@@ -115,7 +113,8 @@ export function SignInForm({
       await mutate(() => true, undefined, { revalidate: false });
 
       if (onSuccess) onSuccess();
-      else router.push('/notes');
+      // A fresh request avoids reusing a protected-route redirect cached before sign-in.
+      else window.location.replace('/notes');
     } catch (err: unknown) {
       const e = err as { code?: string; status?: number; message?: string };
       setErrorMsg(describeSignInError(e ?? {}, lang, isDemo));
