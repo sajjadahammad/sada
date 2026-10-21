@@ -24,7 +24,9 @@ export function toLiveApproval(a: PendingApproval): LiveApproval {
     id: a.id,
     decision: 'pending',
     proposed:
-      a.actionType === 'save_summary'
+      a.actionType === 'update_task'
+        ? [{ kind: 'task_update', title: a.details.title, due: a.details.status, src: a.details.taskId }]
+        : a.actionType === 'save_summary'
         ? [{ kind: 'summary', title: a.details.summary, due: '', src: a.details.noteTitle || a.details.noteId }]
         : (a.details?.tasks ?? []).map((t, idx) => ({
             title: t.title,
@@ -74,6 +76,8 @@ export function getToolLabels(
           detail: `${tasks.length} new task(s), waiting for your approval`,
         };
       }
+      case 'update_task':
+        return { label: 'Preparing task update', doneLabel: 'Prepared task update', detail: 'Waiting for your approval' };
       case 'save_summary':
         return { label: 'Preparing summary', doneLabel: 'Prepared summary', detail: 'Waiting for your approval' };
       default:

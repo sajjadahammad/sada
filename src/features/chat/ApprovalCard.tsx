@@ -23,6 +23,7 @@ export function ApprovalCard({
   onEdit,
   className = '',
 }: ApprovalCardProps) {
+  const isTaskUpdate = proposed[0]?.kind === 'task_update';
   const isSummary = proposed[0]?.kind === 'summary';
   const isPending = decision === 'pending';
   const isApproved = decision === 'approved';
@@ -44,7 +45,7 @@ export function ApprovalCard({
         <div className="flex items-center gap-2.5">
           <Icon name={isSummary ? 'notes' : 'tasks'} size={18} className="text-gold" />
           <span className="text-body font-semibold">
-            {isSummary ? 'Save summary' : `Create ${proposed.length} tasks`}
+            {isSummary ? 'Save summary' : isTaskUpdate ? 'Update task' : `Create ${proposed.length} tasks`}
           </span>
         </div>
 
@@ -85,12 +86,12 @@ export function ApprovalCard({
 
             {!isSummary && (
               <span className="text-muted text-caption">
-                Due: <span dir="auto" className="text-ink font-medium">{p.due}</span>
+                {isTaskUpdate ? 'Status' : 'Due'}: <span dir="auto" className="text-ink font-medium">{p.due}</span>
               </span>
             )}
 
             <span className="text-muted text-caption">
-              {isSummary ? 'Note' : 'Source'}:{' '}
+              {isSummary ? 'Note' : isTaskUpdate ? 'Task' : 'Source'}:{' '}
               <span dir="auto" className={isSummary ? 'text-ink font-medium' : 'font-mono'}>{p.src}</span>
             </span>
           </div>
@@ -137,7 +138,7 @@ export function ApprovalCard({
             {isApproved
               ? isSummary
                 ? 'Summary saved to the note.'
-                : `${proposed.length} tasks saved to Tasks.`
+                : isTaskUpdate ? 'Task updated.' : `${proposed.length} tasks saved to Tasks.`
               : 'Rejected. Nothing was saved.'}
           </span>
           {onReplay && (

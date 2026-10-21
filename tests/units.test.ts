@@ -49,16 +49,15 @@ describe('sanitizeMessages', () => {
     const out = sanitizeMessages([assistant('stray'), user('hi')]);
     expect(out).toEqual([{ role: 'user', content: 'hi' }]);
   });
-  it('replays an assistant trace as a reasoning part, and leaves plain turns as strings', () => {
-    const out = sanitizeMessages([user('a'), assistant('b', 'my trace'), user('c'), assistant('d', ''), user('e')]);
-    expect(out?.[1]).toEqual({
-      role: 'assistant',
-      content: [
-        { type: 'reasoning', text: 'my trace' },
-        { type: 'text', text: 'b' },
-      ],
-    });
-    expect(out?.[3]).toEqual({ role: 'assistant', content: 'd' });
+  it('replays canonical and legacy reasoning verbatim, including whitespace', () => {
+    const trace = '  original trace\n' + 'x'.repeat(50_001);
+    const out = sanitizeMessages([user('a'), assistant('b', trace), user('c'), { role: 'assistant', content: 'd', reasoning: 'legacy' }, user('e')]);
+    expect(out?.[1]).toEqual({ role: 'assistant', content: [{ type: 'reasoning', text: trace }, { type: 'text', text: 'b' }] });
+    expect(out?.[3]).toEqual({ role: 'assistant', content: [{ type: 'reasoning', text: 'legacy' }, { type: 'text', text: 'd' }] });
+    expect(sanitizeMessages([user('a'), assistant('b', ''), user('c')])?.[1]).toEqual({ role: 'assistant', content: 'b' });
+  });
+  it('rejects oversized reasoning rather than truncating it', () => {
+    expect(sanitizeMessages([user('a'), assistant('b', 'x'.repeat(CHAT_INPUT_LIMITS.maxReasoning + 1)), user('c')])).toBeNull();
   });
   it('caps message count and size', () => {
     const many = Array.from({ length: 80 }, (_, i) => user(`m${i}`));
@@ -80,6 +79,17 @@ describe('withReasoningField (IFM rejects assistant turns without it)', () => {
       { role: 'tool', content: 'c' },
     ];
     expect((withReasoningField({ messages: msgs }).messages as unknown[])).toEqual(msgs);
+  });
+  it('sets low effort for both hosted models and preserves other template settings', () => {
+    for (const model of ['IFM/K2-Horizon-375B-A23B', 'IFM/Jais-3-MoVA-36B-A4B']) {
+      const body = withReasoningField({
+        model,
+        messages: [{ role: 'user', content: 'hi' }],
+        chat_template_kwargs: { reasoning_effort: 'high', custom_setting: true },
+      });
+      expect(body.chat_template_kwargs).toEqual({ reasoning_effort: 'low', custom_setting: true });
+    }
+    expect(withReasoningField({ messages: [] }).chat_template_kwargs).toEqual({ reasoning_effort: 'low' });
   });
   it('passes bodies without messages through', () => {
     expect(withReasoningField({ model: 'x' })).toEqual({ model: 'x' });

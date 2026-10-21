@@ -1,12 +1,11 @@
 import type { ModelMessage } from 'ai';
 
-export const CHAT_INPUT_LIMITS = { maxMessages: 30, maxContent: 8000, maxReasoning: 20000 };
+export const CHAT_INPUT_LIMITS = { maxMessages: 30, maxContent: 8000, maxReasoning: 200_000 };
 
 /**
  * Turn untrusted client history into model messages. Only well-formed user/assistant turns survive (a client
- * can't inject "system" turns), sizes are capped, and an assistant turn's stored reasoning trace is replayed
- * as a standard reasoning part (IFM wants it back verbatim). Returns null unless the history starts with a
- * user turn and ends with one.
+ * can't inject "system" turns), sizes are capped, and assistant reasoning is replayed verbatim as IFM requires.
+ * Returns null unless the history starts and ends with a user turn.
  */
 export function sanitizeMessages(raw: unknown): ModelMessage[] | null {
   if (!Array.isArray(raw)) return null;
@@ -21,17 +20,11 @@ export function sanitizeMessages(raw: unknown): ModelMessage[] | null {
       continue;
     }
     const trace = m.reasoning_content ?? m.reasoning;
-    out.push(
-      typeof trace === 'string' && trace.trim()
-        ? {
-            role: 'assistant',
-            content: [
-              { type: 'reasoning', text: trace.slice(0, CHAT_INPUT_LIMITS.maxReasoning) },
-              { type: 'text', text },
-            ],
-          }
-        : { role: 'assistant', content: text }
-    );
+    // Reject oversized traces rather than silently changing IFM's required replay.
+    if (typeof trace === 'string' && trace.length > CHAT_INPUT_LIMITS.maxReasoning) return null;
+    out.push(typeof trace === 'string' && trace.length > 0
+      ? { role: 'assistant', content: [{ type: 'reasoning', text: trace }, { type: 'text', text }] }
+      : { role: 'assistant', content: text });
   }
 
   while (out.length > 0 && out[0].role !== 'user') out.shift();

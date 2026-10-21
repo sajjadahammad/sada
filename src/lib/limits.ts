@@ -21,6 +21,8 @@ export const LIMITS = {
   runLeaseSeconds: num('RUN_LEASE_SECONDS', 300),
   /** Model tokens one user may spend per UTC day. */
   userDailyTokens: num('USER_DAILY_TOKEN_LIMIT', 400_000),
+  /** Lifetime model tokens per conversation. */
+  conversationTokens: num('CONVERSATION_TOKEN_LIMIT', 100_000),
   /**
    * Model tokens all users together may spend per UTC day. IFM caps one API key at 10M tokens/day and then
    * answers 429 to everybody, so stop admitting new work a little before that.
@@ -155,4 +157,19 @@ export function checkQuota(usage: Usage): QuotaVerdict {
     };
   }
   return { ok: true };
+}
+
+/** Conversation accounting fails closed so a missing migration cannot bypass this budget. */
+export async function getConversationUsage(userId: string, conversationId: string): Promise<number> {
+  const { data, error } = await createAdminClient().rpc('get_conversation_usage', { p_user: userId, p_conversation: conversationId });
+  if (error) throw new Error('Conversation accounting unavailable. Re-run supabase/schema.sql.');
+  return Number(data ?? 0);
+}
+
+export async function addConversationUsage(userId: string, conversationId: string, tokens: number): Promise<void> {
+  if (tokens <= 0) return;
+  const { error } = await createAdminClient().rpc('add_conversation_usage', {
+    p_user: userId, p_conversation: conversationId, p_tokens: Math.round(tokens),
+  });
+  if (error) throw new Error('Could not record conversation usage');
 }

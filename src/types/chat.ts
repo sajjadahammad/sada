@@ -31,7 +31,7 @@ export interface AgentStepItem {
 export interface ProposedTaskItem {
   id?: string;
   /** Defaults to a task; 'summary' renders the approval card as a summary save. */
-  kind?: 'task' | 'summary';
+  kind?: 'task' | 'summary' | 'task_update';
   title: string;
   due: string;
   src: string;

@@ -20,6 +20,7 @@ export type PendingApproval = {
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
 } & (
+  | { actionType: 'update_task'; details: { taskId: string; title: string; status: 'pending' | 'in_progress' | 'completed' } }
   | { actionType: 'create_tasks'; details: { tasks: ApprovalTask[] } }
   | { actionType: 'save_summary'; details: { noteId: string; noteTitle: string; summary: string } }
 );

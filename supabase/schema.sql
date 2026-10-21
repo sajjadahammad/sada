@@ -286,3 +286,26 @@ grant execute on function public.acquire_run(uuid, int, int) to service_role;
 grant execute on function public.release_run(uuid) to service_role;
 grant execute on function public.add_usage(uuid, bigint) to service_role;
 grant execute on function public.get_usage(uuid) to service_role;
+
+-- Lifetime conversation usage, separate from daily user totals.
+create table if not exists public.conversation_usage (
+  conversation_id text primary key references public.conversations(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  tokens bigint not null default 0 check (tokens >= 0)
+);
+alter table public.conversation_usage enable row level security;
+
+create or replace function public.get_conversation_usage(p_user uuid, p_conversation text)
+returns bigint language sql security definer set search_path = public as $$
+  select coalesce((select tokens from public.conversation_usage where user_id = p_user and conversation_id = p_conversation), 0);
+$$;
+create or replace function public.add_conversation_usage(p_user uuid, p_conversation text, p_tokens bigint)
+returns void language sql security definer set search_path = public as $$
+  insert into public.conversation_usage (conversation_id, user_id, tokens)
+  select id, user_id, p_tokens from public.conversations where id = p_conversation and user_id = p_user and p_tokens > 0
+  on conflict (conversation_id) do update set tokens = public.conversation_usage.tokens + excluded.tokens;
+$$;
+revoke all on function public.get_conversation_usage(uuid, text) from public, anon, authenticated;
+revoke all on function public.add_conversation_usage(uuid, text, bigint) from public, anon, authenticated;
+grant execute on function public.get_conversation_usage(uuid, text) to service_role;
+grant execute on function public.add_conversation_usage(uuid, text, bigint) to service_role;

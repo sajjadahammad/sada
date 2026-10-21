@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
-import { insertTasks, NewTask, saveSummary } from '@/lib/workspace';
+import { insertTasks, NewTask, saveSummary, TASK_STATUSES } from '@/lib/workspace';
 import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
@@ -43,6 +43,19 @@ export async function POST(req: NextRequest) {
 
     try {
       const approval = { id: approvalId, status: 'approved' };
+
+      if (claimed.action_type === 'update_task') {
+        const { taskId, status } = claimed.payload ?? {};
+        if (!isSafeId(taskId) || !TASK_STATUSES.includes(status)) throw new Error('Invalid task update');
+        const { data: task, error } = await db.from('tasks').update({ status })
+          .eq('id', taskId).eq('user_id', userId).select().maybeSingle();
+        if (error) throw new Error(error.message);
+        if (!task) {
+          await db.from('approvals').update({ status: 'rejected' }).eq('id', approvalId).eq('user_id', userId);
+          return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+        }
+        return NextResponse.json({ success: true, approval, result: { task } });
+      }
 
       if (claimed.action_type === 'save_summary') {
         const { noteId, summary } = claimed.payload ?? {};

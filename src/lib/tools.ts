@@ -121,6 +121,29 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
       },
     }),
 
+    update_task: tool({
+      description: 'Propose changing an existing task status, including marking it completed. Use list_tasks to find the exact ID. Requires user approval.',
+      inputSchema: z.object({
+        taskId: z.string().min(1).max(80),
+        status: z.enum(TASK_STATUSES),
+      }),
+      execute: async ({ taskId, status }) => {
+        try {
+          const task = (await listTasks(userId)).find((t) => t.id === taskId);
+          if (!task) return { error: 'Task not found' };
+          const res = await propose({
+            actionType: 'update_task',
+            summary: `Mark "${task.title}" as ${status}`,
+            details: { taskId, title: task.title, status },
+          });
+          if ('error' in res) return res;
+          return { status: 'pending_approval', approval_id: res.approval.id, message: 'Task status change requires user approval.' };
+        } catch (err) {
+          return failure(err);
+        }
+      },
+    }),
+
     create_tasks: tool({
       description:
         'Propose creating one or more actionable tasks extracted from notes. Nothing is saved until the user approves.',

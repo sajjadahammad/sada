@@ -41,7 +41,7 @@ export async function saveMessage(conversationId: string, m: NewChatMessage): Pr
     steps: m.steps && m.steps.length > 0 ? m.steps : null,
     citations: m.citations && m.citations.length > 0 ? m.citations : null,
     approval: m.approval ?? null,
-    reasoning: m.reasoning?.slice(0, 50_000) || null,
+    reasoning: m.reasoning ?? null,
     model: m.model?.slice(0, 100) ?? null,
     created_at: now,
   });

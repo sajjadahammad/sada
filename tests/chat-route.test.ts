@@ -33,7 +33,7 @@ import { toChatMessage } from '@/features/chat/chat-message';
 type Part = Record<string, unknown>;
 
 function fakeModelRun(parts: Part[], opts: { totalTokens?: number; onPart?: (p: Part) => void } = {}) {
-  h.streamText.mockImplementation(() => {
+  h.streamText.mockImplementation((options) => {
     h.order.push('model');
     return {
       stream: (async function* () {
@@ -41,6 +41,7 @@ function fakeModelRun(parts: Part[], opts: { totalTokens?: number; onPart?: (p: 
           opts.onPart?.(p);
           yield p;
         }
+        await options.onStepEnd({ usage: { totalTokens: opts.totalTokens ?? 123 } });
       })(),
       finishReason: Promise.resolve('stop'),
       usage: Promise.resolve({ totalTokens: opts.totalTokens ?? 123 }),
@@ -328,5 +329,41 @@ describe('chat route: failures never lose the user’s message or leak a run slo
     const events = await sse(await chat({ messages: good.messages }));
     expect(h.db.on('chat_messages')).toHaveLength(0);
     expect(events.find((e) => e.type === 'finish')).toMatchObject({ messageMetadata: { saved: false } });
+  });
+});
+
+describe('conversation budget', () => {
+  it('rejects an exhausted conversation before starting the model', async () => {
+    setup({ rpc: { get_conversation_usage: { data: LIMITS.conversationTokens } } });
+    const res = await chat(good);
+    expect(res.status).toBe(429);
+    expect((await res.json()).code).toBe('quota_conversation');
+    expect(h.streamText).not.toHaveBeenCalled();
+  });
+  it('charges every completed step to both budgets, including a stopped turn', async () => {
+    const controller = new AbortController();
+    h.streamText.mockImplementation((options) => ({
+      stream: (async function* () {
+        await options.onStepEnd({ usage: { totalTokens: 100 } });
+        await options.onStepEnd({ usage: { totalTokens: 200 } });
+        controller.abort();
+        yield { type: 'text-delta', text: 'partial' };
+      })(),
+    }));
+    await (await chat(good, controller.signal)).text();
+    expect(h.db.rpcCalls.filter((c) => c.name === 'add_usage').map((c) => c.args.p_tokens)).toEqual([100, 200]);
+    expect(h.db.rpcCalls.filter((c) => c.name === 'add_conversation_usage').map((c) => c.args)).toEqual([
+      { p_user: U1, p_conversation: 'convo_a', p_tokens: 100 },
+      { p_user: U1, p_conversation: 'convo_a', p_tokens: 200 },
+    ]);
+  });
+});
+
+describe('IFM reasoning replay storage', () => {
+  it('keeps the complete trace instead of truncating it at 50,000 characters', async () => {
+    const trace = ' original trace ' + 'x'.repeat(50_001);
+    fakeModelRun([{ type: 'reasoning-delta', text: trace }, { type: 'text-delta', text: 'Answer' }]);
+    await (await chat(good)).text();
+    expect(savedRows()[1].reasoning).toBe(trace);
   });
 });

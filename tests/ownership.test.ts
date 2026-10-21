@@ -15,6 +15,7 @@ vi.mock('@/lib/auth', async () => {
   return { ...actual, getUserId: async () => h.userId };
 });
 
+import { createWorkspaceTools } from '@/lib/tools';
 import * as tasks from '@/app/api/tasks/route';
 import * as note from '@/app/api/notes/[noteId]/route';
 import * as notes from '@/app/api/notes/route';
@@ -152,6 +153,19 @@ describe('approvals', () => {
     expect(scopedTo(claim, U1)).toBe(true);
   });
 
+  it.each([true, false])('applies a task status approval only to an owned task (exists=%s)', async (exists) => {
+    setup((c) => {
+      if (c.table === 'approvals') return { data: [{ id: 'appr_1', action_type: 'update_task', payload: { taskId: 'task_a', status: 'completed' } }] };
+      return { data: exists ? [{ id: 'task_a', status: 'completed' }] : [] };
+    });
+    const res = await approve.POST(req('/api/agent/approve', 'POST', { approvalId: 'appr_1', decision: 'approved' }));
+    expect(res.status).toBe(exists ? 200 : 404);
+    const update = h.db.on('tasks', 'update')[0];
+    expect(scopedTo(update, U1)).toBe(true);
+    expect(update.payload).toEqual({ status: 'completed' });
+    expect(update.filters).toContainEqual(['eq', 'id', 'task_a']);
+  });
+
   it('creates the tasks for the caller when approved', async () => {
     setup((c) => (c.table === 'approvals' && c.op === 'update' ? { data: [claimed] } : { data: [{ id: 'task_1' }] }));
     await approve.POST(req('/api/agent/approve', 'POST', { approvalId: 'appr_1', decision: 'approved' }));
@@ -251,5 +265,22 @@ describe('folders', () => {
       { name: 'A', count: 2 },
       { name: 'General', count: 1 },
     ]);
+  });
+});
+
+describe('agent task status tool', () => {
+  it.each([true, false])('only proposes updates for owned tasks (exists=%s)', async (exists) => {
+    setup((c) => ({ data: c.table === 'tasks' && exists ? [{ id: 'task_a', title: 'Todo 1' }] : [] }));
+    const tools = createWorkspaceTools(U1);
+    const result = await tools.update_task.execute!({ taskId: 'task_a', status: 'completed' }, { toolCallId: 'tc1', messages: [], context: {} });
+    expect(scopedTo(h.db.on('tasks')[0], U1)).toBe(true);
+    expect(h.db.on('tasks', 'update')).toHaveLength(0);
+    if (exists) {
+      expect(result).toMatchObject({ status: 'pending_approval' });
+      expect(h.db.on('approvals', 'insert')[0].payload).toMatchObject({ user_id: U1, action_type: 'update_task', payload: { taskId: 'task_a', status: 'completed' } });
+    } else {
+      expect(result).toEqual({ error: 'Task not found' });
+      expect(h.db.writes()).toHaveLength(0);
+    }
   });
 });

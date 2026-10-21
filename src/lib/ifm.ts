@@ -10,12 +10,17 @@ type Body = Record<string, unknown>;
 /**
  * IFM expects every assistant turn to carry its reasoning trace (docs.ifm.ai/docs/multi-turn);
  * an empty string is valid. The provider already sends `reasoning_content` for turns that have a
- * reasoning part, so this only fills the gap for turns that have none (e.g. plain history).
+ * reasoning part, so this fills the gap for turns that have none (e.g. plain history).
+ * Low effort reduces new reasoning tokens; existing traces must still be replayed verbatim.
  */
 export function withReasoningField(body: Body): Body {
   if (!Array.isArray(body.messages)) return body;
   return {
     ...body,
+    chat_template_kwargs: {
+      ...(body.chat_template_kwargs as Record<string, unknown> | undefined),
+      reasoning_effort: 'low',
+    },
     messages: body.messages.map((m: Body) =>
       m.role === 'assistant' && m.reasoning_content === undefined && m.reasoning === undefined
         ? { ...m, reasoning_content: '' }

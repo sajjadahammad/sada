@@ -19,6 +19,8 @@ beforeAll(async () => {
   db = new PGlite();
   // Supabase provides these roles; a bare Postgres does not.
   await db.exec('create role anon; create role authenticated; create role service_role;');
+  await db.exec(`create schema auth; create table auth.users (id uuid primary key);
+    create table public.conversations (id text primary key, user_id uuid references auth.users(id));`);
   await db.exec(section);
 });
 
@@ -88,6 +90,8 @@ describe('who may call these functions', () => {
     'release_run(uuid)',
     'add_usage(uuid,bigint)',
     'get_usage(uuid)',
+    'get_conversation_usage(uuid,text)',
+    'add_conversation_usage(uuid,text,bigint)',
   ])('%s: service role only', async (fn) => {
     expect(await canRun('service_role', `public.${fn}`)).toBe(true);
     expect(await canRun('anon', `public.${fn}`)).toBe(false);
@@ -100,5 +104,19 @@ describe('who may call these functions', () => {
     )).rows;
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
+  });
+});
+
+ describe('conversation usage', () => {
+  it('accumulates lifetime usage only for the owner and isolates conversations', async () => {
+    await db.query('insert into auth.users (id) values ($1), ($2)', [A, B]);
+    await db.query("insert into conversations (id, user_id) values ('convo_a', $1), ('convo_b', $1)", [A]);
+    await db.query("select add_conversation_usage($1, 'convo_a', 100)", [A]);
+    await db.query("select add_conversation_usage($1, 'convo_a', 50)", [A]);
+    await db.query("select add_conversation_usage($1, 'convo_a', 900)", [B]);
+    const usage = async (user: string, id: string) => Number((await one<{ n: string }>('select get_conversation_usage($1, $2) as n', [user, id])).n);
+    expect(await usage(A, 'convo_a')).toBe(150);
+    expect(await usage(B, 'convo_a')).toBe(0);
+    expect(await usage(A, 'convo_b')).toBe(0);
   });
 });
