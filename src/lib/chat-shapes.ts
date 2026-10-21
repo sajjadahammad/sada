@@ -1,3 +1,4 @@
+import type { TaskUpdates } from '@/lib/task-updates';
 import type { PendingApproval } from '@/lib/types';
 import type { ProposedTaskItem, ApprovalDecision } from '@/types/chat';
 
@@ -19,13 +20,22 @@ export interface LiveApproval {
   decision: ApprovalDecision;
 }
 
+
+export function describeTaskUpdates(updates: TaskUpdates): string {
+  return [
+    updates.title !== undefined ? `Title: ${updates.title}` : '',
+    updates.status !== undefined ? `Status: ${updates.status}` : '',
+    updates.due_date !== undefined ? `Due: ${updates.due_date ?? 'No deadline'}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 export function toLiveApproval(a: PendingApproval): LiveApproval {
   return {
     id: a.id,
     decision: 'pending',
     proposed:
       a.actionType === 'update_task'
-        ? [{ kind: 'task_update', title: a.details.title, due: a.details.status, src: a.details.taskId }]
+        ? [{ kind: 'task_update', title: a.details.title, due: describeTaskUpdates(a.details.updates ?? { status: a.details.status }), src: a.details.taskId }]
         : a.actionType === 'save_summary'
         ? [{ kind: 'summary', title: a.details.summary, due: '', src: a.details.noteTitle || a.details.noteId }]
         : (a.details?.tasks ?? []).map((t, idx) => ({
@@ -45,6 +55,10 @@ export function getToolLabels(
   const failed = result && typeof result === 'object' && 'error' in result ? String((result as { error: unknown }).error) : null;
   const base = (() => {
     switch (toolName) {
+      case 'get_attention':
+        return { label: 'Reviewing priorities', doneLabel: 'Reviewed priorities', detail: 'Checked deadlines and unfinished work' };
+      case 'get_workspace_context':
+        return { label: 'Reviewing notes and tasks', doneLabel: 'Reviewed notes and tasks', detail: 'Loaded source evidence and existing tasks' };
       case 'search_notes': {
         const q = (args?.query as string) || '';
         const count = (result as { count?: number })?.count ?? 0;

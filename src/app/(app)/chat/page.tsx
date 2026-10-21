@@ -1,5 +1,7 @@
 'use client';
 
+import { starterChips } from '@/features/chat/starter-prompts';
+
 import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { IconRail } from '@/components/layout/IconRail';
@@ -136,11 +138,6 @@ function ChatContent() {
     sendMessage(text, activeConvoId, pdf);
   };
 
-  const starterChips = [
-    { label: 'Summarize my recent voice notes', icon: 'notes' as const },
-    { label: 'What tasks are waiting on me?', icon: 'check' as const },
-    { label: 'ما هي أهم النقاط في ملاحظاتي الأخيرة؟', icon: 'chat' as const },
-  ];
 
   const handleConfirmDeleteConvo = async () => {
     if (!convoToDelete) return;
@@ -224,7 +221,7 @@ function ChatContent() {
                     key={idx}
                     type="button"
                     disabled={isHistoryLoading}
-                    onClick={() => handleComposerSend(chip.label)}
+                    onClick={() => handleComposerSend(chip.prompt)}
                     className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface border border-line text-ink text-caption hover:bg-surface-2 transition-colors cursor-pointer"
                   >
                     <Icon name={chip.icon} size={15} className="text-accent" />

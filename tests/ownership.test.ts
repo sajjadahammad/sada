@@ -277,10 +277,28 @@ describe('agent task status tool', () => {
     expect(h.db.on('tasks', 'update')).toHaveLength(0);
     if (exists) {
       expect(result).toMatchObject({ status: 'pending_approval' });
-      expect(h.db.on('approvals', 'insert')[0].payload).toMatchObject({ user_id: U1, action_type: 'update_task', payload: { taskId: 'task_a', status: 'completed' } });
+      expect(h.db.on('approvals', 'insert')[0].payload).toMatchObject({ user_id: U1, action_type: 'update_task', payload: { taskId: 'task_a', updates: { status: 'completed' } } });
     } else {
       expect(result).toEqual({ error: 'Task not found' });
       expect(h.db.writes()).toHaveLength(0);
     }
+  });
+});
+
+describe('approved task edits', () => {
+  it('applies just the requested title and deadline, keeping other fields unchanged', async () => {
+    setup((c) => c.table === 'approvals'
+      ? { data: [{ action_type: 'update_task', payload: { taskId: 'task_a', updates: { title: 'Renamed', due_date: null } } }] }
+      : { data: [{ id: 'task_a' }] });
+    expect((await approve.POST(req('/api/agent/approve', 'POST', { approvalId: 'appr_1', decision: 'approved' }))).status).toBe(200);
+    const update = h.db.on('tasks', 'update')[0];
+    expect(update.payload).toEqual({ title: 'Renamed', due_date: null });
+    expect(scopedTo(update, U1)).toBe(true);
+  });
+  it.each([{}, { title: ' ' }, { status: 'deleted' }, { user_id: 'other' }, { due_date: 12 }])('rejects invalid stored patches: %j', async (updates) => {
+    setup(() => ({ data: [{ action_type: 'update_task', payload: { taskId: 'task_a', updates } }] }));
+    expect((await approve.POST(req('/api/agent/approve', 'POST', { approvalId: 'appr_1', decision: 'approved' }))).status).toBe(500);
+    expect(h.db.on('tasks', 'update')).toHaveLength(0);
+    expect(h.db.on('approvals', 'update').at(-1)?.payload).toEqual({ status: 'pending' });
   });
 });

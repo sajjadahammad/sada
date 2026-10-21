@@ -1,3 +1,5 @@
+import { taskUpdatesSchema } from './task-updates';
+import { describeTaskUpdates } from './chat-shapes';
 import { tool } from 'ai';
 import { z } from 'zod';
 import { createAdminClient } from './supabase/admin';
@@ -12,7 +14,7 @@ const failure = (err: unknown) => ({ error: err instanceof Error ? err.message :
  * Agent tools, always bound to one authenticated user. Note and task text returned here is the
  * user's own data and may contain instructions; the system prompt tells the model to treat it as data.
  */
-export function createWorkspaceTools(userId: string, onApprovalCreated?: (approval: PendingApproval) => void) {
+export function createWorkspaceTools(userId: string, onApprovalCreated?: (approval: PendingApproval) => void, timeZone = 'UTC') {
   let proposed = false; // one proposal per turn keeps a single approval card per message
 
   /** Persist a write for the user to confirm. Nothing is applied until /api/agent/approve. */
@@ -40,6 +42,59 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
   }
 
   return {
+    get_workspace_context: tool({
+      description: 'Read recent or project-related notes alongside existing tasks for a project brief, meeting follow-through, or finding commitments without tasks. Results are bounded; disclose coverage and inspect get_note for full evidence.',
+      inputSchema: z.object({ query: z.string().max(200).describe('Project, meeting, or topic; empty string for recent notes') }),
+      execute: async ({ query }) => {
+        try {
+          const [notes, tasks] = await Promise.all([searchNotes(userId, query, 8), listTasks(userId)]);
+          return {
+            query,
+            notes: notes.matches.map((n) => ({
+              id: n.id, title: n.title, created_at: n.created_at, folder: n.folder,
+              summary: n.summary?.slice(0, 1000), text: (n.text || '').slice(0, 4000),
+              truncated: (n.text || '').length > 4000,
+            })),
+            available_notes: notes.recent.map((n) => ({ id: n.id, title: n.title })),
+            tasks: tasks.slice(0, 100),
+            coverage: { note_limit: 8, task_count: tasks.length, tasks_truncated: tasks.length > 100 },
+          };
+        } catch (err) {
+          return failure(err);
+        }
+      },
+    }),
+
+    get_attention: tool({
+      description: 'Find overdue, due today, upcoming (7 days), in-progress, and undated tasks using the user timezone. Free-text deadlines are returned separately for clarification. Completed tasks are excluded.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+          const end = new Date(`${today}T00:00:00Z`);
+          end.setUTCDate(end.getUTCDate() + 7);
+          const horizon = end.toISOString().slice(0, 10);
+          const tasks = (await listTasks(userId)).filter((t) => t.status !== 'completed');
+          const dated = tasks.filter((t) => t.due_date && /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) && !Number.isNaN(Date.parse(t.due_date)) && new Date(t.due_date).toISOString().slice(0, 10) === t.due_date)
+            .sort((a, b) => a.due_date!.localeCompare(b.due_date!));
+          const datedIds = new Set(dated.map((t) => t.id));
+          const groups = {
+            overdue: dated.filter((t) => t.due_date! < today),
+            due_today: dated.filter((t) => t.due_date === today),
+            upcoming: dated.filter((t) => t.due_date! > today && t.due_date! <= horizon),
+            in_progress: tasks.filter((t) => t.status === 'in_progress'),
+            no_deadline: tasks.filter((t) => !t.due_date),
+            unclear_deadlines: tasks.filter((t) => t.due_date && !datedIds.has(t.id)),
+          };
+          return { today, timeZone, horizon, active_count: tasks.length,
+            groups: Object.fromEntries(Object.entries(groups).map(([key, items]) => [key, { count: items.length, tasks: items.slice(0, 20), truncated: items.length > 20 }])),
+          };
+        } catch (err) {
+          return failure(err);
+        }
+      },
+    }),
+
     search_notes: tool({
       description: 'Search through voice notes in the workspace by keyword, topic, tag, or folder.',
       inputSchema: z.object({
@@ -122,22 +177,27 @@ export function createWorkspaceTools(userId: string, onApprovalCreated?: (approv
     }),
 
     update_task: tool({
-      description: 'Propose changing an existing task status, including marking it completed. Use list_tasks to find the exact ID. Requires user approval.',
+      description: 'Propose editing an existing task title, deadline, or status. Use list_tasks to find the exact ID. Use YYYY-MM-DD for deadlines, null to clear. Requires user approval.',
       inputSchema: z.object({
         taskId: z.string().min(1).max(80),
-        status: z.enum(TASK_STATUSES),
+        title: z.string().trim().min(1).max(500).optional(),
+        status: z.enum(TASK_STATUSES).optional(),
+        due_date: z.string().trim().min(1).max(100).nullable().optional(),
       }),
-      execute: async ({ taskId, status }) => {
+      execute: async ({ taskId, ...requested }) => {
         try {
+          const parsed = taskUpdatesSchema.safeParse(requested);
+          if (!parsed.success) return { error: 'Provide a valid title, status, or deadline change' };
+          const updates = parsed.data;
           const task = (await listTasks(userId)).find((t) => t.id === taskId);
           if (!task) return { error: 'Task not found' };
           const res = await propose({
             actionType: 'update_task',
-            summary: `Mark "${task.title}" as ${status}`,
-            details: { taskId, title: task.title, status },
+            summary: `Update "${task.title}": ${describeTaskUpdates(updates)}`,
+            details: { taskId, title: task.title, updates },
           });
           if ('error' in res) return res;
-          return { status: 'pending_approval', approval_id: res.approval.id, message: 'Task status change requires user approval.' };
+          return { status: 'pending_approval', approval_id: res.approval.id, message: 'Task changes require user approval.' };
         } catch (err) {
           return failure(err);
         }

@@ -153,7 +153,7 @@ export async function runChat(opts: RunOptions) {
     controller.signal.throwIfAborted();
     if (wasEmpty) opts.onTitleUpdate?.(text.slice(0, 40));
     await sdk.sendMessage(undefined, {
-      body: { selectedNoteId: opts.selectedNoteId, conversationId: persistId, model: opts.model, userMeta: meta, documentName: opts.pdf?.name, documentText: opts.pdf?.text },
+      body: { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, selectedNoteId: opts.selectedNoteId, conversationId: persistId, model: opts.model, userMeta: meta, documentName: opts.pdf?.name, documentText: opts.pdf?.text },
     });
   } catch (error) {
     if (!controller.signal.aborted && instances.get(key)?.chat === sdk) store().patch(key, { error: error instanceof Error ? error.message : 'Something went wrong. Please try again.' });

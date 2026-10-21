@@ -86,7 +86,7 @@ export function ApprovalCard({
 
             {!isSummary && (
               <span className="text-muted text-caption">
-                {isTaskUpdate ? 'Status' : 'Due'}: <span dir="auto" className="text-ink font-medium">{p.due}</span>
+                {isTaskUpdate ? 'Changes' : 'Due'}: <span dir="auto" className="text-ink font-medium">{p.due}</span>
               </span>
             )}
 

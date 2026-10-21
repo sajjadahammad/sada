@@ -367,3 +367,19 @@ describe('IFM reasoning replay storage', () => {
     expect(savedRows()[1].reasoning).toBe(trace);
   });
 });
+
+describe('workflow date context', () => {
+  it('passes a validated local date and timezone to the agent', async () => {
+    fakeModelRun(happyParts);
+    await (await chat({ ...good, timeZone: 'Asia/Kolkata' })).text();
+    const options = h.streamText.mock.calls[0][0];
+    expect(options.system).toContain('TIMEZONE: Asia/Kolkata');
+    expect(options.system).toContain('CURRENT LOCAL DATE:');
+    expect(options.tools.get_attention).toBeDefined();
+    expect(options.tools.get_workspace_context).toBeDefined();
+  });
+  it.each(['Not/AZone', 12, null])('rejects invalid timezone %j before the model runs', async (timeZone) => {
+    expect((await chat({ ...good, timeZone })).status).toBe(400);
+    expect(h.streamText).not.toHaveBeenCalled();
+  });
+});

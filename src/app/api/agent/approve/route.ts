@@ -1,7 +1,8 @@
+import { taskUpdatesSchema } from '@/lib/task-updates';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getUserId, isSafeId, unauthorized } from '@/lib/auth';
-import { insertTasks, NewTask, saveSummary, TASK_STATUSES } from '@/lib/workspace';
+import { insertTasks, NewTask, saveSummary } from '@/lib/workspace';
 import { logError } from '@/lib/log';
 
 export const runtime = 'nodejs';
@@ -45,9 +46,10 @@ export async function POST(req: NextRequest) {
       const approval = { id: approvalId, status: 'approved' };
 
       if (claimed.action_type === 'update_task') {
-        const { taskId, status } = claimed.payload ?? {};
-        if (!isSafeId(taskId) || !TASK_STATUSES.includes(status)) throw new Error('Invalid task update');
-        const { data: task, error } = await db.from('tasks').update({ status })
+        const { taskId, updates, status } = claimed.payload ?? {};
+        const parsed = taskUpdatesSchema.safeParse(updates ?? { status });
+        if (!isSafeId(taskId) || !parsed.success) throw new Error('Invalid task update');
+        const { data: task, error } = await db.from('tasks').update(parsed.data)
           .eq('id', taskId).eq('user_id', userId).select().maybeSingle();
         if (error) throw new Error(error.message);
         if (!task) {
